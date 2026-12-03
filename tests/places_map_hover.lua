@@ -1,7 +1,7 @@
 -- M2: actual MapCompat and MapHover, with no native overlay artwork.
 -- Synthetic client API responses; does not claim to reproduce a live client hit.
 local function eq(actual,expected,label)
-    assert(actual==expected,label..": expected "..tostring(expected)..", got "..tostring(actual))
+    assert(actual==expected,(label or "Assertion")..": expected "..tostring(expected)..", got "..tostring(actual))
 end
 
 local nativeName, visibleName, preciseName, poiName
