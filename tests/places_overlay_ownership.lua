@@ -6,6 +6,8 @@ table.getn = table.getn or function(t) return #t end
 local P="SoftSpoken/Modules/Places/"
 SpokenEnv=setmetatable({}, {__index=_G})
 dofile("SoftSpoken/Locations/Data.lua")
+dofile("SoftSpoken/Locations/PlacesCatalogExpansion.lua")
+dofile("SoftSpoken/Locations/G5Geography.lua")
 dofile("SoftSpoken/Locations/Registry.lua")
 local registry=SpokenEnv.Locations
 assert(registry:IsReady())
@@ -84,6 +86,7 @@ print("PASS: canonical overlay ownership, aliases, discovery and suppression")
 -- C1/C2: retain canonical IDs and reviewed ownership while scanning once.
 mapName="Tirisfal Glades";nativeName=nil
 SSZLore.subzones[1420]["remnants camp"]={name="Remnants Camp"}
+eq(SpokenPlacesRuntime.AreaKeyForNative(1420,5035),"remnants camp","effective camp content binding")
 local city=overlay({1497},"UNDERCITY")
 local camp=overlay({5035},"THEREMNANTSCAMP")
 local unmapped=overlay({188},"SHADOWGLEN")
@@ -114,6 +117,8 @@ setOverlays({city,unmapped})
 result(nil,nil,"overlay-unresolved",nil,"unmapped owned rectangle blocks city")
 setOverlays({city,forest,camp})
 result(nil,nil,"overlay-unresolved",nil,"ambiguous subzones block city")
+setOverlays({camp,forest,city})
+result(nil,nil,"overlay-unresolved",nil,"ambiguous subzones block city in reverse order")
 setOverlays({forest,city})
 locked=true
 eq(highlight.Target(.5,.5),nil,"locked subzone does not highlight city")
