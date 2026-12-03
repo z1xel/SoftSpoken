@@ -101,6 +101,18 @@ eq(nodes["zone:1459"].iconType,"pvp")
 eq(nodes["turtle-area:4014"].locationID,"blood_ring")
 eq(nodes["turtle-area:5023"].iconType,"pvp")
 eq(nodes["turtle-area:616"].locationID,"hyjal")
+-- Places has separate map keys for these locations, but Stories must retain
+-- the original reviewed quest categories and their canonical identities.
+eq(r:ByUiMapID(102717),"molten_core","expanded Places Molten Core map")
+eq(r:ByUiMapID(100616),"hyjal","expanded Places Hyjal map")
+eq(nodes["dungeon:1427:409"].idSet[7487],true,"attunement retains raid filing")
+eq(nodes["zone:102717"],nil,"Places raid map does not create a quest zone")
+eq(nodes["zone:100616"],nil,"Places region map does not replace quest area")
+local attunement=C:GetGeography(7487)[1]
+eq(attunement.kind,"dungeon")
+eq(attunement.locationID,"molten_core")
+eq(attunement.dungeonID,409)
+eq(attunement.zoneID,1427)
 eq(nodes["turtle-area:25"].locationID,"blackrock_mountain")
 eq(nodes["turtle-area:5098"].locationID,"hateforge_quarry")
 eq(nodes["turtle-area:5098"].instanceType,"dungeon")

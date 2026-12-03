@@ -278,11 +278,14 @@ local function Geography(entry,r,areaMeta)
         local aid=entry.turtleArea
         local id=AreaLocation(r,aid)
         local meta=areaMeta[aid]
-        local mapID=UpstreamMap(r,id)
-        local dungeonID=UniqueValue(r,id,"instanceMap","vanilla_instance_catalog")
-        if not r then
-            mapID=meta and meta.uiMapID
-            dungeonID=meta and meta.dungeonMapID
+        -- Stories filing comes from the reviewed quest-area metadata.
+        -- Additional Places maps are valid geography, not new quest categories.
+        -- Verify the source mapping against the canonical registry when present.
+        local mapID=meta and meta.uiMapID
+        local dungeonID=meta and meta.dungeonMapID
+        if r then
+            if mapID and (not id or MapLocation(r,mapID)~=id) then mapID=nil end
+            if dungeonID and (not id or InstanceLocation(r,dungeonID)~=id) then dungeonID=nil end
         end
         -- Reviewed metadata supplies the entrance filing only. If the
         -- crosswalk disagrees, don't promote the area to a different instance.
