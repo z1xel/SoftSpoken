@@ -1,9 +1,6 @@
 -- G6.2 is offline staging. Every target must resolve in the actual dev registry.
 SpokenEnv=setmetatable({}, {__index=_G})
-dofile("SoftSpoken/Locations/Data.lua")
-dofile("SoftSpoken/Locations/PlacesCatalogExpansion.lua")
-dofile("SoftSpoken/Locations/G5Geography.lua")
-dofile("SoftSpoken/Locations/Registry.lua")
+dofile("tests/load_location_registry.lua")()
 local r=SpokenEnv.Locations
 assert(r:IsReady(),r:GetError())
 local P="SoftSpoken/Modules/Places/"

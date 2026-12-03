@@ -183,8 +183,7 @@ assert(SoftSpokenCharacterDB.migrationVersion==1)
 print("PASS: migration, new/legacy classification, consumed ledger, collision and recovery")
 
 -- Real D import followed by detached L10 conversion.
-dofile("SoftSpoken/Locations/Data.lua")
-dofile("SoftSpoken/Locations/Registry.lua")
+dofile("tests/load_location_registry.lua")()
 dofile("SoftSpoken/Locations/History.lua")
 local H=SpokenEnv.LocationHistory
 local registry=SpokenEnv.Locations

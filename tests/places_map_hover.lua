@@ -10,8 +10,7 @@ local settings={showMapPanel=true,compendiumUnlockUndiscovered=true}
 local found={}
 local P="SoftSpoken/Modules/Places/"
 SpokenEnv=setmetatable({}, {__index=_G})
-dofile("SoftSpoken/Locations/Data.lua")
-dofile("SoftSpoken/Locations/Registry.lua")
+dofile("tests/load_location_registry.lua")()
 assert(SpokenEnv.Locations:IsReady())
 local overlayCalls, clicks = 0, 0
 SSZLore={

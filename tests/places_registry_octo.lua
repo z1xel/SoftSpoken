@@ -6,8 +6,7 @@ end
 local function count(t) local n=0;for _ in pairs(t) do n=n+1 end;return n end
 local P="SoftSpoken/Modules/Places/"
 SpokenEnv=setmetatable({Persistence={character={Places={visited={},heard={}}}}},{__index=_G})
-dofile("SoftSpoken/Locations/Data.lua")
-dofile("SoftSpoken/Locations/Registry.lua")
+dofile("tests/load_location_registry.lua")()
 local registry=assert(SpokenEnv.Locations)
 assert(registry:IsReady(),registry:GetError())
 dofile(P.."LoreDataRegistry.lua")
@@ -72,14 +71,14 @@ nativeArea=87;eq(R.CurrentMapID(realZone),1429,"native child uses parent")
 nativeArea=377;eq(R.CurrentMapID("Durotar"),1411);eq(R.CurrentMapID("The Barrens"),1413)
 nativeArea=999999;eq(R.CurrentMapID(realZone),nil,"unmapped native ID must not fall through")
 nativeArea=nil;eq(R.CurrentMapID(realZone),1429,"text compatibility without native evidence")
-nativeArea=616;eq(registry:ByAreaID(616),"hyjal");eq(R.CurrentMapID("Hyjal"),nil,"no invented legacy map")
+nativeArea=616;eq(registry:ByAreaID(616),"hyjal");eq(R.CurrentMapID("Hyjal"),100616,"expanded Hyjal map")
 nativeArea=12
 for _,id in ipairs({2482,2521,2524,2548,2652}) do
     eq(R.IsMapSupported(id),false)
     eq(R.ZONE_NAMES[id],nil)
     eq(R.FindRecording(id),nil)
 end
-eq(R.MapIDForName("Mount Hyjal"),nil)
+eq(R.MapIDForName("Hyjal"),100616,"expanded canonical map name")
 eq(R.ResolveAreaKey(1424,"Corrahn's Dagger"),"corrahns dagger")
 eq(R.ResolveLegacy(1424,"corrahns dagger"),"corrahns_dagger")
 eq(R.ResolveLegacy(1412,"camp gevrek"),nil,"held key stays unresolved")
@@ -146,7 +145,7 @@ eq(key,"southfury river","same canonical identity on one overlay")
 overlays={{areaIDs={377,999999},hitRect={left=0.1,right=0.9,top=0.1,bottom=0.9}}}
 M.ClearOverlayCache()
 eq(M.AreaAt(1411,0.5,0.5),nil,"mixed overlay does not choose content")
-displayedInfo="Hyjal";eq(M.GetDisplayedMapID(),nil,"contentless native map must not become another map")
+displayedInfo="Hyjal";eq(M.GetDisplayedMapID(),100616,"native map projects to expanded Hyjal content")
 eq(zoomCalls,0,"no implicit map zoom")
 eq(count(db.visited),0,"browsing does not discover")
 

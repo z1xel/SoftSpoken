@@ -8,8 +8,7 @@ local function equalSet(a,b,label)
 end
 local P="SoftSpoken/Modules/Writings/"
 SpokenEnv=setmetatable({}, {__index=_G})
-dofile("SoftSpoken/Locations/Data.lua")
-dofile("SoftSpoken/Locations/Registry.lua")
+dofile("tests/load_location_registry.lua")()
 local r=SpokenEnv.Locations
 assert(r:IsReady(),r:GetError())
 local tabs={}
@@ -146,7 +145,7 @@ end
 location("elwynn_forest",1429)
 native=87;location("elwynn_forest",1429)
 native=1519;location("stormwind_city",1453)
-native=616;location("hyjal",nil)
+native=616;location("hyjal",100616)
 native=999999;location(nil,nil)
 native=nil;zone="Stormwind";real="Elwynn Forest";sub=""
 location("stormwind_city",1453)
@@ -175,9 +174,9 @@ eq(db.locations[288][999999],"encounter")
 eq(W:ObservedLocations(288)[1].locationID,nil)
 eq(W:RecordBookLocation(288,616,"world"),false,"unknown upstream map rejected")
 eq(W:RecordBookLocation(288,2482,"world"),false)
-native=616;W:MarkBookFound(289);eq(db.found[289],true);eq(db.locations[289],nil)
+native=616;W:MarkBookFound(289);eq(db.found[289],true);eq(db.locations[289][100616],"world")
 W:ReadablesLocationChanged()
-assert(has(Index().legacy,289),"native-only origin held until L10")
+assert(has(Index().zones[100616].plaque,289),"expanded Hyjal origin uses its content map")
 settings.compendiumFoundOnly=true
 local rows=BuildRows()
 eq(rows[1].count,4,"world unique discoveries")
@@ -233,13 +232,14 @@ eq(W:RecordBookLocation(worldBook,"elwynn_forest","encounter"),true)
 eq(db.locations[worldBook].elwynn_forest.encounter,true)
 eq(db.locations[worldBook].elwynn_forest.world,true)
 eq(W:RecordBookLocation(worldBook,1429,"world"),false)
+eq(db.locations[289].hyjal.world,true,"expanded map migrates to canonical identity")
 native=616
 W:MarkBookFound(289)
 eq(db.locations[289].hyjal.world,true)
 eq(W:KnownDiscoverySummary(289),"Discovered in Hyjal")
 eq(W:BookFoundAt(289,"hyjal"),true)
 eq(W:BookFoundAt(289,616),false)
-assert(has(Index().zones.hyjal.plaque,289))
+assert(has(Index().zones[100616].plaque,289))
 eq(W:LocationContinent("hyjal"),1414)
 eq(W:LocationName("hyjal"),"Hyjal")
 settings.compendiumFoundOnly=true

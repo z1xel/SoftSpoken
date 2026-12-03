@@ -1,4 +1,5 @@
--- Run after installing the fixed catalog, from the repo root.
+-- Intentionally exercise the raw generated Octo baseline and its pinned counts.
+-- Effective runtime integration is covered by location_g5.lua and consumer tests.
 SpokenEnv=setmetatable({}, {__index=_G})
 dofile("SoftSpoken/Locations/Data.lua")
 local data,content=SpokenEnv.SoftSpokenLocationData,SpokenEnv.SoftSpokenLocationContentBindings

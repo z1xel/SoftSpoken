@@ -5,10 +5,7 @@ end
 table.getn = table.getn or function(t) return #t end
 local P="SoftSpoken/Modules/Places/"
 SpokenEnv=setmetatable({}, {__index=_G})
-dofile("SoftSpoken/Locations/Data.lua")
-dofile("SoftSpoken/Locations/PlacesCatalogExpansion.lua")
-dofile("SoftSpoken/Locations/G5Geography.lua")
-dofile("SoftSpoken/Locations/Registry.lua")
+dofile("tests/load_location_registry.lua")()
 local registry=SpokenEnv.Locations
 assert(registry:IsReady())
 SSZLore={zones={

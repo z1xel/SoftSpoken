@@ -8,8 +8,7 @@ local function setEqual(a,b,label)
 end
 local P="SoftSpoken/Modules/Stories/"
 SpokenEnv=setmetatable({Persistence={character={Stories={journal={titles={},seen={},completed={}}}}}},{__index=_G})
-dofile("SoftSpoken/Locations/Data.lua")
-dofile("SoftSpoken/Locations/Registry.lua")
+dofile("tests/load_location_registry.lua")()
 local r=SpokenEnv.Locations
 assert(r:IsReady(),r:GetError())
 SpokenCompendium={CITY_IN={[1453]=1429,[1454]=1411,[1455]=1426,[1456]=1412,[1457]=1438,[1458]=1420}}

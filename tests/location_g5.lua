@@ -1,10 +1,6 @@
 -- G5 effective runtime geography, not the archived generated baseline.
 SpokenEnv=setmetatable({}, {__index=_G})
-dofile("SoftSpoken/Locations/Data.lua")
-dofile("SoftSpoken/Locations/PlacesCatalogExpansion.lua")
-dofile("SoftSpoken/Locations/G5Geography.lua")
-local data=SpokenEnv.SoftSpokenLocationData
-dofile("SoftSpoken/Locations/Registry.lua")
+local _,data=dofile("tests/load_location_registry.lua")()
 local r=SpokenEnv.Locations
 assert(r:IsReady(),tostring(r:GetError()))
 local P="SoftSpoken/Modules/Places/"

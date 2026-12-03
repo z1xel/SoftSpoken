@@ -1,4 +1,5 @@
--- Catalog expansion must reuse valid canonical identities and preserve pending content.
+-- Intentionally test the pre-G5 expansion stage, including later-retired keys.
+-- Effective runtime coverage is in location_g5.lua and the consumer tests.
 local P="SoftSpoken/Modules/Places/"
 SpokenEnv=setmetatable({}, {__index=_G})
 dofile("SoftSpoken/Locations/Data.lua")

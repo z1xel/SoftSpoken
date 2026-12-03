@@ -144,8 +144,7 @@ function ace:GetAddon() return nil end
 function ace:NewAddon() return {} end
 
 dofile("SoftSpoken/Environment.lua")
-dofile("SoftSpoken/Locations/Data.lua")
-dofile("SoftSpoken/Locations/Registry.lua")
+dofile("tests/load_location_registry.lua")()
 dofile("SoftSpoken/Locations/History.lua")
 dofile("SoftSpoken/Persistence.lua")
 dofile("SoftSpoken/Migration.lua")
