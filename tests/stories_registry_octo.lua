@@ -71,6 +71,44 @@ for key,node in pairs(oldNodes) do
     end
 end
 for key in pairs(nodes) do assert(oldNodes[key],"unexpected category "..key) end
+-- Direct geographical membership (not just recursive totals) must match
+-- the legacy projection independently for every shipped quest.
+local direct={}
+local function Direct(node,owner)
+    if node.locationID or string.find(node.key,"^zone:") or
+        string.find(node.key,"^dungeon:") or string.find(node.key,"^turtle%-area:") then
+        owner=node.key
+    end
+    if node.leaf and owner then
+        direct[owner]=direct[owner] or {}
+        assert(not direct[owner][node.id],"duplicate leaf in "..owner)
+        direct[owner][node.id]=true
+    end
+    for _,child in ipairs(node.children) do Direct(child,owner) end
+end
+Direct(tree,nil)
+local expected={}
+for id in pairs(quests) do
+    for _,p in ipairs(C:GetGeography(id)) do
+        local key
+        if p.kind=="zone" then key="zone:"..p.zoneID
+        elseif p.kind=="dungeon" then key="dungeon:"..p.zoneID..":"..p.dungeonID
+        else key="turtle-area:"..p.areaID end
+        expected[key]=expected[key] or {}
+        expected[key][id]=true
+    end
+end
+for key,ids in pairs(expected) do setEqual(ids,assert(direct[key],key),"direct "..key) end
+for key,ids in pairs(direct) do setEqual(ids,assert(expected[key],key),"direct "..key) end
+-- Rebuilding must preserve exact child ordering and keys.
+local function Signature(node,out)
+    table.insert(out,node.key)
+    for _,child in ipairs(node.children) do Signature(child,out) end
+    table.insert(out,"/")
+    return out
+end
+eq(table.concat(Signature(tree,{}),"|"),table.concat(Signature(C:BuildTree(),{}),"|"),
+    "deterministic tree order")
 eq(nativeMapCalls,0,"upstream map names must never query native C_Map")
 eq(SSCQuestState:MapName(1429),"Elwynn Forest")
 local geographic,refs,sorts=0,0,0
@@ -276,4 +314,20 @@ eq(n["zone:616"].locationID,nil)
 eq(n["zone:1429"].idSet[unknown+5],true)
 eq(n["zone:1436"].idSet[unknown+5],true)
 eq(updated.idSet[unknown+5],true)
+-- A cyclic source-only presentation parent must not recurse forever or
+-- hide either quest. No native interpretation of the unknown IDs.
+local a,b=unknown+6,unknown+7
+quests[a]={"cyclic area A",turtleArea=a}
+quests[b]={"cyclic area B",turtleArea=b}
+SSCTurtleAreaMeta[a]={name="Cycle A",parentArea=b}
+SSCTurtleAreaMeta[b]={name="Cycle B",parentArea=a}
+SpokenEnv.Locations=nil
+local cycleTree=C:BuildTree()
+local cyclic,cycleParents=Index(cycleTree)
+eq(cycleTree.total,6654)
+eq(cycleParents["turtle-area:"..a],"zones:other")
+eq(cycleParents["turtle-area:"..b],"zones:other")
+eq(cyclic["turtle-area:"..a].idSet[a],true)
+eq(cyclic["turtle-area:"..b].idSet[b],true)
+SpokenEnv.Locations=r
 print("PASS: Stories Octo registry, "..geographic.." geographical quests, "..refs.." category memberships, "..sorts.." sort-only quests; all original category rosters and unknown history retained")

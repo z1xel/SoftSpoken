@@ -401,32 +401,184 @@ function QuestCatalog:GeographyLabel(questID)
     return "Place unknown (Turtle/uncatalogued quest)"
 end
 
+-- S3: the only source-specific part of geographical tree construction is
+-- this legacy placement policy. A placement is a view of a canonical
+-- entity, not a second entity. Keep old UI keys until S4 chooses new filing.
+-- The same entity can intentionally have several placements (multi-zone
+-- instance filing); unknown scoped IDs retain their original display keys.
+local function NewGeography(r,areaMeta)
+    local graph={placements={},descriptions={},areaByLocation={}}
+    local function Ensure(key,locationID,role,value)
+        local placement=graph.placements[key]
+        if not placement then
+            placement={key=key,locationID=locationID,role=role,value=value,ids={},seen={}}
+            graph.placements[key]=placement
+        elseif locationID then
+            assert(not placement.locationID or placement.locationID==locationID,
+                "Conflicting canonical identity for "..key)
+            placement.locationID=locationID
+        end
+        placement.location=DescribeLocation(r,placement.locationID,graph.descriptions)
+        return placement
+    end
+    local function ZonePlacement(mapID,id)
+        local row=Ensure("zone:"..mapID,id or MapLocation(r,mapID),"zone",mapID)
+        row.mapID=mapID
+        return row
+    end
+    function graph:Add(place,questID)
+        local row
+        if place.kind=="zone" then
+            row=ZonePlacement(place.zoneID,place.locationID)
+        elseif place.kind=="dungeon" then
+            local parent=ZonePlacement(place.zoneID,place.contextLocationID)
+            row=Ensure("dungeon:"..place.zoneID..":"..place.dungeonID,
+                place.locationID,"instance",place.dungeonID)
+            row.parentKey=parent.key
+            row.contextLocationID=parent.locationID
+            row.dungeonMapID=place.dungeonID
+        else
+            row=Ensure("turtle-area:"..place.areaID,place.locationID,"area",place.areaID)
+            row.areaID=place.areaID
+            row.meta=place.meta
+            row.legacyInstance=place.instanceType
+            row.legacySeasonal=place.legacySeasonal
+            if row.locationID then self.areaByLocation[row.locationID]=row.key end
+            if row.meta and row.meta.parentZone then
+                local zone=Zone(r,row.meta.parentZone)
+                row.zoneParent=ZonePlacement(zone.mapID,zone.locationID).key
+            end
+        end
+        if not row.seen[questID] then
+            row.seen[questID]=true
+            table.insert(row.ids,questID)
+        end
+    end
+    -- Resolve the legacy navigation policy once after collecting every
+    -- placement. A missing city region/parent area is not invented.
+    function graph:Finish()
+        local cityIn=SpokenCompendium and SpokenCompendium.CITY_IN or {}
+        for _,row in pairs(self.placements) do
+            local value=row.value
+            local name=row.location and row.location.name
+            if row.role=="zone" then
+                row.label=name or QuestState:MapName(value)
+                row.kind="zone"
+                row.legacyPvP=pvpZones[value]
+                local region=cityIn[value]
+                local map=region or value
+                local cont=Continent(r,MapLocation(r,map),self.descriptions)
+                if not r and SpokenCompendium and SpokenCompendium.ContinentOf then
+                    cont=SpokenCompendium.ContinentOf(map)
+                end
+                local parent=region and "zone:"..region
+                row.parentKey=(parent and self.placements[parent] and parent)
+                    or (cont and "continent:"..cont) or "zones:other"
+                row.phase=2
+            elseif row.role=="instance" then
+                row.label=name or SpokenCompendium.DungeonName(value)
+                row.kind="dungeon"
+                row.legacyInstance=not r and SpokenCompendium.InstanceType(value)
+                row.phase=1
+            else
+                local meta=row.meta
+                row.label=name or (meta and meta.name) or ("Turtle Area "..value)
+                local instance=row.location and row.location.instanceType or row.legacyInstance
+                row.kind=(instance=="dungeon" or instance=="raid") and "dungeon" or "zone"
+                row.legacyPvP=pvpAreas[value]
+                local parent
+                if meta and meta.parentArea then
+                    local canonical=AreaLocation(r,meta.parentArea)
+                    parent=canonical and self.areaByLocation[canonical]
+                    if not r then
+                        local key="turtle-area:"..meta.parentArea
+                        if self.placements[key] then parent=key end
+                    end
+                end
+                local cont=Continent(r,row.locationID,self.descriptions) or (meta and meta.continent)
+                row.parentKey=parent or row.zoneParent or (cont and "continent:"..cont) or "zones:other"
+                row.phase=3
+            end
+        end
+        return self.placements
+    end
+    return graph
+end
+
+-- A single renderer for every geographic placement. The policy above is
+-- the only place aware of old zone/dungeon/AreaTable filing. Renderer
+-- consumes entity descriptions, parent keys and quest IDs uniformly.
+-- Phase 1 groups are sorted with chains before direct quest leaves; phases
+-- 2/3 follow them, preserving the established city/area browsing order.
+local function BuildGeography(root,r,graph)
+    local roots={}
+    for _,mapID in ipairs({1414,1415}) do
+        local id=MapLocation(r,mapID)
+        local fallback=mapID==1414 and "Kalimdor" or "Eastern Kingdoms"
+        local node=Attach(root,Node("continent:"..mapID,LocationName(r,id) or fallback,"continent"))
+        node.locationID=id
+        ApplyClassification(node,r,DescribeLocation(r,id,graph.descriptions))
+        roots[node.key]=node
+    end
+    local loose=Attach(root,Node("zones:other","Other Lands","section"))
+    roots[loose.key]=loose
+    local placements=graph:Finish()
+    local children={}
+    -- Reject malformed/cyclic legacy parent paths without dropping quests.
+    -- Route only the affected placement to Other Lands.
+    local function ValidParent(row)
+        local parent=row.parentKey
+        local seen={[row.key]=true}
+        while parent and not roots[parent] do
+            if seen[parent] or not placements[parent] then return false end
+            seen[parent]=true
+            parent=placements[parent].parentKey
+        end
+        return parent and roots[parent]~=nil
+    end
+    for key,row in pairs(placements) do
+        local parent=ValidParent(row) and row.parentKey or loose.key
+        if not children[parent] then children[parent]={} end
+        table.insert(children[parent],row)
+    end
+    for _,rows in pairs(children) do
+        table.sort(rows,function(x,y)
+            if x.phase~=y.phase then return x.phase<y.phase end
+            if x.label~=y.label then return x.label<y.label end
+            return tostring(x.value)<tostring(y.value)
+        end)
+    end
+    local function Render(node,ids)
+        local rows=children[node.key] or {}
+        local function Append(row)
+            local child=Attach(node,Node(row.key,row.label,row.kind))
+            child.locationID=row.locationID
+            child.contextLocationID=row.contextLocationID
+            child.mapID=row.mapID
+            child.dungeonMapID=row.dungeonMapID
+            child.areaID=row.areaID
+            child.legacySeasonal=row.legacySeasonal
+            ApplyClassification(child,r,row.location,row.legacyInstance,row.legacyPvP)
+            Render(child,row.ids)
+        end
+        for _,row in ipairs(rows) do if row.phase==1 then Append(row) end end
+        MakeLeaves(node,ids)
+        for _,row in ipairs(rows) do if row.phase~=1 then Append(row) end end
+    end
+    for _,node in ipairs(root.children) do Render(node,{}) end
+end
+
 function QuestCatalog:BuildTree()
-    local all,zones,turtleAreas,nativeAreaDungeons,sorts,unknown={},{},{},{},{},{}
+    local all,sorts,unknown={},{},{}
     local areaMeta=_G.SSCTurtleAreaMeta or {}
     local r=Registry()
-    local areaInfo,zoneInfo,dungeonInfo={},{},{}
-    local descriptions={}
+    local graph=NewGeography(r,areaMeta)
     for id,entry in pairs(Raw().quests) do
         if Allowed(entry) then
             all[id]=true
-            local places=Geography(entry,r,areaMeta,descriptions)
+            local places=Geography(entry,r,areaMeta,graph.descriptions)
             if table.getn(places)>0 then
-                for _,place in ipairs(places) do
-                    if place.kind=="zone" then
-                        zoneInfo[place.zoneID]=place.locationID
-                        AddTo(zones,place.zoneID,id)
-                    elseif place.kind=="dungeon" then
-                        zoneInfo[place.zoneID]=place.contextLocationID
-                        dungeonInfo[place.dungeonID]=place.locationID
-                        local byZone=nativeAreaDungeons[place.zoneID] or {}
-                        nativeAreaDungeons[place.zoneID]=byZone
-                        AddTo(byZone,place.dungeonID,id)
-                    else
-                        areaInfo[place.areaID]=place
-                        AddTo(turtleAreas,place.areaID,id)
-                    end
-                end
+                for _,place in ipairs(places) do graph:Add(place,id) end
             elseif entry.sort then
                 AddTo(sorts,entry.sort,id)
             else
@@ -434,8 +586,7 @@ function QuestCatalog:BuildTree()
             end
         end
     end
-    -- Discovered Turtle-only quests MUST NOT disappear because they are absent
-    -- from Spoken's upstream static quest corpus.
+    -- Discovered custom quests absent from the shipped corpus still survive.
     for id in pairs(QuestState:SeenIDs()) do
         if not all[id] and not Raw().quests[id] then
             all[id]=true
@@ -443,105 +594,7 @@ function QuestCatalog:BuildTree()
         end
     end
     local root=Node("root","Quests","root")
-    local continents={}
-    for _,mapID in ipairs({1414,1415}) do
-        local id=MapLocation(r,mapID)
-        local fallback=mapID==1414 and "Kalimdor" or "Eastern Kingdoms"
-        local node=Attach(root,Node("continent:"..mapID,LocationName(r,id) or fallback,"continent"))
-        node.locationID=id
-        ApplyClassification(node,r,DescribeLocation(r,id,descriptions))
-        continents[mapID]=node
-    end
-    local loose=Attach(root,Node("zones:other","Other Lands","section"))
-    local cityIn=SpokenCompendium and SpokenCompendium.CITY_IN or {}
-    local zoneNodes={}
-    -- Create enclosing zone nodes even if their only quests come from an
-    -- AreaTable-linked dungeon or a Turtle-exclusive instance.
-    local usedZones={}
-    for zone in pairs(zones) do usedZones[zone]=true end
-    for zone in pairs(nativeAreaDungeons) do usedZones[zone]=true end
-    for areaID in pairs(turtleAreas) do
-        local meta=areaInfo[areaID].meta
-        if meta and meta.parentZone then
-            local parent=Zone(r,meta.parentZone)
-            usedZones[parent.mapID]=true
-            zoneInfo[parent.mapID]=parent.locationID
-        end
-    end
-    local function ZoneName(value)
-        return LocationName(r,zoneInfo[value] or MapLocation(r,value)) or QuestState:MapName(value)
-    end
-    local function DungeonName(value)
-        return LocationName(r,dungeonInfo[value] or InstanceLocation(r,value)) or SpokenCompendium.DungeonName(value)
-    end
-    local zoneIDs=SortedKeys(usedZones,ZoneName)
-    for _,zone in ipairs(zoneIDs) do
-        local zoneNode=Node("zone:"..zone,ZoneName(zone),"zone")
-        zoneNodes[zone]=zoneNode
-        zoneNode.mapID=zone
-        zoneNode.locationID=zoneInfo[zone] or MapLocation(r,zone)
-        ApplyClassification(zoneNode,r,DescribeLocation(r,zoneNode.locationID,descriptions),nil,pvpZones[zone])
-        local byDungeon=nativeAreaDungeons[zone] or {}
-        for _,dungeon in ipairs(SortedKeys(byDungeon,DungeonName)) do
-            local dungeonNode=Attach(zoneNode,Node("dungeon:"..zone..":"..dungeon,DungeonName(dungeon),"dungeon"))
-            dungeonNode.locationID=dungeonInfo[dungeon] or InstanceLocation(r,dungeon)
-            dungeonNode.contextLocationID=zoneNode.locationID
-            dungeonNode.dungeonMapID=dungeon
-            local legacyInstance=not r and SpokenCompendium.InstanceType(dungeon)
-            ApplyClassification(dungeonNode,r,DescribeLocation(r,dungeonNode.locationID,descriptions),legacyInstance)
-            MakeLeaves(dungeonNode,byDungeon[dungeon])
-        end
-        MakeLeaves(zoneNode,zones[zone] or {})
-    end
-    -- Upstream keeps city quests beneath the surrounding zone card.
-    -- A city whose surrounding zone is absent remains on its continent.
-    for _,zone in ipairs(zoneIDs) do
-        local parentZone=cityIn[zone] or zone
-        local cont=Continent(r,MapLocation(r,parentZone),descriptions)
-        if not r then cont=SpokenCompendium and SpokenCompendium.ContinentOf and SpokenCompendium.ContinentOf(parentZone) end
-        local parent=(cityIn[zone] and zoneNodes[cityIn[zone]]) or continents[cont] or loose
-        Attach(parent,zoneNodes[zone])
-    end
-    -- Custom instances remain identified by AreaTable ID (no fabricated
-    -- native instance Map ID). Attach them to a known entrance zone or a
-    -- parent Turtle area, without changing their quest records.
-    local areaNodes,areaByLocation={},{}
-    local function AreaName(aid)
-        local info=areaInfo[aid]
-        return LocationName(r,info.locationID) or (info.meta and info.meta.name) or ("Turtle Area "..aid)
-    end
-    local areaIDs=SortedKeys(turtleAreas,AreaName)
-    for _,areaID in ipairs(areaIDs) do
-        local info=areaInfo[areaID]
-        local instance=info.instanceType=="dungeon" or info.instanceType=="raid"
-        local areaNode=Node("turtle-area:"..areaID,AreaName(areaID),instance and "dungeon" or "zone")
-        areaNode.areaID=areaID
-        areaNode.locationID=info.locationID
-        ApplyClassification(areaNode,r,info.location,info.instanceType,pvpAreas[areaID])
-        -- Preserve the source event filing separately until E6. A seasonal
-        -- zone is not an instance type.
-        areaNode.legacySeasonal=info.legacySeasonal
-        MakeLeaves(areaNode,turtleAreas[areaID])
-        areaNodes[areaID]=areaNode
-        if info.locationID then areaByLocation[info.locationID]=areaNode end
-    end
-    for _,areaID in ipairs(areaIDs) do
-        local info=areaInfo[areaID]
-        local meta=info.meta
-        local parent
-        if meta and meta.parentArea then
-            local canonicalParent=AreaLocation(r,meta.parentArea)
-            parent=canonicalParent and areaByLocation[canonicalParent] or (not r and areaNodes[meta.parentArea])
-        end
-        if not parent and meta and meta.parentZone then
-            parent=zoneNodes[Zone(r,meta.parentZone).mapID]
-        end
-        -- Source continent is a legacy filing hint, never a claim of
-        -- physical ancestry. S4 replaces the presentation hierarchy.
-        local cont=Continent(r,info.locationID,descriptions) or (meta and meta.continent)
-        parent=parent or continents[cont] or loose
-        Attach(parent,areaNodes[areaID])
-    end
+    BuildGeography(root,r,graph)
     for _,section in ipairs(sections) do
         local sec=Attach(root,Node("section:"..section.key,section.label,"section"))
         for _,sort in ipairs(SortedKeys(sorts,function(k) return SortName(k) end)) do
