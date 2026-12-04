@@ -195,7 +195,7 @@ local function PageEntry()
     local chain=QuestCatalog:GetQuestChain(selectedQuestID)
     local onSubtitle
     if chain then
-        subtitle=subtitle..(chainView and "  ·  Back to locations" or "  ·  View chain")
+        subtitle=(chainView and "Back to locations  ·  " or "View chain  ·  ")..subtitle
         onSubtitle=function() QuestsTab:ToggleChainView() end
     end
     return {title=title,subtitle=subtitle,key="quest:"..selectedQuestID,

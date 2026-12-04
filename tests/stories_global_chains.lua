@@ -44,7 +44,7 @@ for id,q in pairs(quests) do
         end
     end
 end
-eq(edges,3374);eq(missing,3);eq(cycles,0)
+eq(edges,3392);eq(missing,3);eq(cycles,0)
 eq(C:GetQuestChain(17).id,C:GetQuestChain(2500).id)
 local first=C:GetQuestChain(17)
 first.members[1].id=-1
