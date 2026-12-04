@@ -1,0 +1,16 @@
+# S4 — canonical Stories navigation
+
+Base: 29c717856f312b52bacea04ceb23c8585f6e4ff0 (S3). Ready-registry tree consumes canonical S1 assignments directly, not the legacy numeric projection. All source memberships are retained, and multiple legacy contexts for one entity are combined into one placement with deduplicated direct quests. Legacy category keys remain only when the registry is unavailable. The two continent roots retain their old keys for initial UI expansion; other resolved nodes use location:<canonical ID>. Unknown scoped references are explicit held:<namespace>:<scope>:<value> groups under Other Lands. No guessing native IDs.
+
+## Navigation policy
+
+- Capital cities use cityRegion navigation. Other physical navigation uses parent and within, not associatedWith. For multiple regional parents, choose their deepest common navigation ancestor; never choose an arbitrary first region.
+- Instance entranceIn is used for access navigation, not physical containment. Prefer outdoor entrances; if none, use documented exterior context, then follow nested instance access if necessary. Exterior links do not assert live access. If multiple outdoor contexts exist, use their deepest common navigational ancestor.
+- Retain regional/city/continent anchors, shared exterior/access complexes, cross-region outdoor places and locations with direct quests. Collapse ordinary questless single-instance outdoor landmarks to the nearest anchor. Shared Blackrock Mountain lies under Eastern Kingdoms; the four Blackrock instances are grouped beneath it. Shared Karazhan exterior lies under Deadwind Pass. Timbermaw exterior spans Azshara and Moonwhisper Coast, so its single placement lies under Kalimdor. Stormwind Vault's city and Mirror Lake access share Elwynn Forest. Stormwrought Ruins' two approaches share Balor.
+- No verified navigation path: Other Lands. Winter Veil Vale's old Dun Morogh filing is not geographical proof, so retain it there until E6 can represent event presentation. No arbitrary parent for arenas, battlegrounds or other unlocated maps.
+- No alternate navigation copies in this stage: a location has one primary Stories presentation placement. Cross-region access information remains in the registry, not discarded. No duplicate completion counts. Existing filters, chain identity, journal, source assignments, dialogue/audio and class/race restrictions remain intact.
+- S3's renderer remains shared; S5 will audit and remove obsolete projection and fallback dependencies. Existing quest page subtitles remain as inherited source context pending that cleanup. UI group expansion state is session-only; noncontinent geographical keys intentionally change.
+
+## Tests
+
+The S3 CI failure was in the new direct membership checker: chain keys inherit geographical prefixes, and were incorrectly counted as geographical nodes. The checker now excludes chains and tests legacy compatibility separately. New tests independently resolve every raw quest reference, compare direct canonical memberships and total roster, assert exactly one placement per entity, verify key navigation paths and distinguish access from containment. Existing S1/S2 provenance/classification/unknown/history tests remain. Full live client UI behavior is not established by these tests.

@@ -406,7 +406,7 @@ end
 -- entity, not a second entity. Keep old UI keys until S4 chooses new filing.
 -- The same entity can intentionally have several placements (multi-zone
 -- instance filing); unknown scoped IDs retain their original display keys.
-local function NewGeography(r,areaMeta)
+local function LegacyGeography(r,areaMeta)
     local graph={placements={},descriptions={},areaByLocation={}}
     local function Ensure(key,locationID,role,value)
         local placement=graph.placements[key]
@@ -505,9 +505,187 @@ local function NewGeography(r,areaMeta)
     return graph
 end
 
--- A single renderer for every geographic placement. The policy above is
--- the only place aware of old zone/dungeon/AreaTable filing. Renderer
--- consumes entity descriptions, parent keys and quest IDs uniformly.
+-- S4: canonical navigation is a presentation policy, not additional
+-- physical containment. Use only reviewed containment and access relations.
+-- Each entity has one placement; multiple source contexts union their quests.
+local function CanonicalGeography(r,areaMeta)
+    local graph={placements={},descriptions={},direct={}}
+    local function IsInstance(id)
+        local entity=r:Get(id)
+        return entity and (entity.kind=="dungeon" or entity.kind=="raid")
+    end
+    local function Key(id)
+        -- Preserve the two existing root keys (initial UI expansion state).
+        if id=="kalimdor" then return "continent:1414" end
+        if id=="eastern_kingdoms" then return "continent:1415" end
+        return "location:"..id
+    end
+    local function PhysicalParents(id)
+        local set,result={},{}
+        local function Add(parent)
+            if parent and not set[parent] and r:Get(parent) then
+                set[parent]=true;table.insert(result,parent)
+            end
+        end
+        local entity=r:Get(id)
+        -- Capital-city navigation is intentionally distinct from containment.
+        local cityRegion=entity and entity.kind=="city" and r:GetCityRegions()[id]
+        if cityRegion then Add(cityRegion)
+        else
+            Add(r:GetParent(id))
+            for _,parent in ipairs(r:GetRelations(id,"within")) do Add(parent) end
+        end
+        table.sort(result)
+        return result
+    end
+    local function OutdoorAccess(id)
+        local outdoor,nested,seen={},{},{}
+        local function Add(target)
+            if target~=id and r:Get(target) and not seen[target] then
+                seen[target]=true
+                if IsInstance(target) then table.insert(nested,target)
+                else table.insert(outdoor,target) end
+            end
+        end
+        for _,target in ipairs(r:GetRelations(id,"entranceIn")) do Add(target) end
+        -- Exteriors supply an access context only when no explicit outdoor
+        -- entrance exists. They do not themselves prove a usable portal.
+        if table.getn(outdoor)==0 then
+            for _,target in ipairs(r:GetRelations(id,"hasExterior")) do Add(target) end
+        end
+        return outdoor,nested
+    end
+    local function Ensure(id)
+        local key=Key(id)
+        local row=graph.placements[key]
+        if row then return row end
+        local location=assert(DescribeLocation(r,id,graph.descriptions))
+        row={key=key,locationID=id,location=location,label=location.name,
+            value=id,kind=location.instanceType and "dungeon" or "zone",
+            phase=location.instanceType and 1 or 2,ids={},seen={}}
+        graph.placements[key]=row
+        return row
+    end
+    function graph:Add(item,questID)
+        local row
+        if item.locationID then
+            row=Ensure(item.locationID)
+            self.direct[item.locationID]=true
+        else
+            -- Ready registry, unresolved scoped content: keep it explicit,
+            -- and never substitute a numerically matching native map.
+            local key="held:"..ReferenceKey(item.source)
+            row=self.placements[key]
+            if not row then
+                row={key=key,value=key,label="Unresolved "..item.source.field.." "..tostring(item.source.value),
+                    kind="zone",phase=2,parentKey="zones:other",ids={},seen={},
+                    resolutionStatus=item.status,source=item.source}
+                self.placements[key]=row
+            end
+        end
+        if not row.seen[questID] then
+            row.seen[questID]=true;table.insert(row.ids,questID)
+        end
+        local meta=item.source.field=="turtleArea" and areaMeta[item.source.value]
+        if meta and meta.instanceType=="seasonal" then row.legacySeasonal=true end
+    end
+    -- Resolve the complete navigation path before emitting any parent rows.
+    -- A shared or cross-region outdoor complex stays visible. Ordinary
+    -- one-instance exteriors/entrance landmarks collapse to the nearest
+    -- region or city unless they have direct quests of their own.
+    function graph:Finish()
+        local accessCount={}
+        for id in pairs(self.direct) do
+            if IsInstance(id) then
+                local outdoor=OutdoorAccess(id)
+                for _,target in ipairs(outdoor) do accessCount[target]=(accessCount[target] or 0)+1 end
+            end
+        end
+        local function Anchor(id)
+            local entity=r:Get(id)
+            if not entity or entity.kind=="world" or IsInstance(id) then return false end
+            if entity.kind=="zone" or entity.kind=="city" or entity.kind=="continent" then return true end
+            return self.direct[id] or (accessCount[id] or 0)>1 or
+                table.getn(r:GetRelations(id,"exteriorOf"))>1 or
+                table.getn(PhysicalParents(id))>1
+        end
+        local memo,visiting={},{}
+        local Parent
+        local function Path(id)
+            local result,seen={},{}
+            while id and not seen[id] do
+                seen[id]=true
+                local entity=r:Get(id)
+                if not entity or entity.kind=="world" then break end
+                if Anchor(id) then table.insert(result,id) end
+                if entity.kind=="continent" then break end
+                id=Parent(id)
+            end
+            return result
+        end
+        local function Common(candidates)
+            local first
+            local common={}
+            for _,id in ipairs(candidates) do
+                local path=Path(id)
+                if not first then
+                    first=path
+                    for _,v in ipairs(path) do common[v]=true end
+                else
+                    local set={}
+                    for _,v in ipairs(path) do set[v]=true end
+                    for v in pairs(common) do if not set[v] then common[v]=nil end end
+                end
+            end
+            for _,id in ipairs(first or {}) do if common[id] then return id end end
+        end
+        Parent=function(id)
+            if memo[id]~=nil then return memo[id] or nil end
+            if visiting[id] then return nil end
+            visiting[id]=true
+            local result
+            if IsInstance(id) then
+                local outdoor,nested=OutdoorAccess(id)
+                if table.getn(outdoor)>0 then result=Common(outdoor)
+                elseif table.getn(nested)>0 then result=Common(nested)
+                else result=Common(PhysicalParents(id)) end
+            else
+                result=Common(PhysicalParents(id))
+            end
+            visiting[id]=nil
+            if result==id then result=nil end
+            memo[id]=result or false
+            return result
+        end
+        local function Place(id)
+            local entity=r:Get(id)
+            if not entity or entity.kind=="world" then return "zones:other" end
+            if entity.kind=="continent" then
+                if id=="kalimdor" or id=="eastern_kingdoms" then return Key(id) end
+                return "zones:other"
+            end
+            local row=Ensure(id)
+            if row.parentKey then return row.key end
+            -- Set a provisional parent first to guard malformed access paths.
+            row.parentKey="zones:other"
+            local parent=Parent(id)
+            if parent and parent~=id then
+                row.parentKey=Place(parent)
+                row.contextLocationID=parent
+            end
+            return row.key
+        end
+        local ids={}
+        for id in pairs(self.direct) do table.insert(ids,id) end
+        table.sort(ids)
+        for _,id in ipairs(ids) do Place(id) end
+        return self.placements
+    end
+    return graph
+end
+
+-- One renderer for canonical navigation and registry-unavailable legacy
+-- compatibility. It consumes descriptions, parent keys and IDs uniformly.
 -- Phase 1 groups are sorted with chains before direct quest leaves; phases
 -- 2/3 follow them, preserving the established city/area browsing order.
 local function BuildGeography(root,r,graph)
@@ -545,7 +723,8 @@ local function BuildGeography(root,r,graph)
         table.sort(rows,function(x,y)
             if x.phase~=y.phase then return x.phase<y.phase end
             if x.label~=y.label then return x.label<y.label end
-            return tostring(x.value)<tostring(y.value)
+            if tostring(x.value)~=tostring(y.value) then return tostring(x.value)<tostring(y.value) end
+            return x.key<y.key
         end)
     end
     local function Render(node,ids)
@@ -558,6 +737,7 @@ local function BuildGeography(root,r,graph)
             child.dungeonMapID=row.dungeonMapID
             child.areaID=row.areaID
             child.legacySeasonal=row.legacySeasonal
+            child.resolutionStatus=row.resolutionStatus
             ApplyClassification(child,r,row.location,row.legacyInstance,row.legacyPvP)
             Render(child,row.ids)
         end
@@ -572,11 +752,13 @@ function QuestCatalog:BuildTree()
     local all,sorts,unknown={},{},{}
     local areaMeta=_G.SSCTurtleAreaMeta or {}
     local r=Registry()
-    local graph=NewGeography(r,areaMeta)
+    local graph=r and CanonicalGeography(r,areaMeta) or LegacyGeography(r,areaMeta)
     for id,entry in pairs(Raw().quests) do
         if Allowed(entry) then
             all[id]=true
-            local places=Geography(entry,r,areaMeta,graph.descriptions)
+            local places
+            if r then places=ResolveAssignments(entry,r,areaMeta,graph.descriptions)
+            else places=Geography(entry,r,areaMeta,graph.descriptions) end
             if table.getn(places)>0 then
                 for _,place in ipairs(places) do graph:Add(place,id) end
             elseif entry.sort then
