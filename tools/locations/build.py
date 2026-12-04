@@ -13,7 +13,7 @@ from inventory import inventory
 ID = re.compile(r"[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*\Z")
 KINDS = set("world continent zone city subzone settlement landmark interior dungeon raid battleground arena unknown".split())
 NS = {"areaTable", "upstreamUiMap", "nativeUiMap", "worldMapArea", "instanceMap", "worldMap"}
-REL = {"within", "associatedWith", "entranceIn"}
+REL = {"within", "associatedWith", "entranceIn", "exteriorOf", "cityRegion"}
 TABLE = {"areaTable":"AreaTable", "worldMapArea":"WorldMapArea", "instanceMap":"Map", "worldMap":"Map"}
 
 
@@ -116,6 +116,7 @@ def validate_view(view, identities, scopes, tables=None):
             target(entity["parent"])
             graph[key].append(entity["parent"])
     edges = set()
+    city_regions = {}
     for row in view.get("relations", []):
         src, relation, dest = row["from"], row["relation"], row["to"]
         target(src); target(dest)
@@ -123,6 +124,11 @@ def validate_view(view, identities, scopes, tables=None):
         key = (min(src,dest), relation, max(src,dest)) if relation == "associatedWith" else (src,relation,dest)
         require(key not in edges, f"duplicate relation {row}")
         edges.add(key)
+        if relation == "cityRegion":
+            require(entities[src]["kind"] == "city" and entities[dest]["kind"] == "zone",
+                    f"invalid city region {row}")
+            require(src not in city_regions, f"duplicate city region {src}")
+            city_regions[src] = dest
         if relation == "within":
             require(dest not in graph[src], f"duplicate containment {row}")
             graph[src].append(dest)

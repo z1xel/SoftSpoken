@@ -112,9 +112,9 @@ The representation has a subject (the place it depicts as a map); coverage relat
 Three distinct relationship classes:
 1. Primary containment: child -> parent. At most one primary parent in an effective client view; acyclic, no self-edge, all targets active. It is a navigation projection of verified containment, not proof of unique physical ownership. Derive children and ancestor chain, never persist inverse lists.
 2. Additional containment: optional verified `within` edges for cross-boundary places. Separate from primary navigation parent; containment graph including these edges must be acyclic. If multiple plausible parents cannot be distinguished, no primary parent is manufactured. A reviewed presentation choice may select a primary among verified parents, documented in the correction manifest.
-3. Geographical association: `associatedWith` and `entranceIn` edges. Association is symmetric by meaning (store once, derive inverse); entranceIn is directional from instance to entrance location. Neither implies containment, discovery, or automatic inheritance. A dungeon entrance and interior remain distinct if evidence describes distinct places.
+3. Geographical association: `associatedWith`, `entranceIn`, `exteriorOf` and `cityRegion` edges. Association is symmetric by meaning (store once, derive inverse); entranceIn is directional from instance to entrance location; exteriorOf connects an outdoor counterpart to an instance (derived hasExterior inverse). cityRegion is a reviewed directional city-to-zone navigation context (derived regionalCity inverse), at most one per city, used for compatible regional presentation, not a claim of physical containment. None implies containment, discovery, or automatic inheritance. A dungeon entrance and interior remain distinct if evidence describes distinct places.
 
-Represent additional edges as records `{ from, relation, to }` keyed by the canonical IDs. No generic relation type beyond the above is needed in v1; module-specific content associations belong to content datasets. Cross-zone Blackrock Mountain and similarly named subzones require individual adjudication, not a global merge rule. Presentation trees may project an entity under multiple branches without duplicating its identity.
+Represent additional edges as records `{ from, relation, to }` keyed by the canonical IDs. Use explicitly reviewed typed geographical relations; module-specific content associations belong to content datasets. Cross-zone Blackrock Mountain and similarly named subzones require individual adjudication, not a global merge rule. Presentation trees may project an entity under multiple branches without duplicating its identity.
 
 ## 6. Fixed Octo client scope
 
@@ -152,6 +152,7 @@ Locations:GetChildren(locationID)                  -- ordered ID array
 Locations:GetAncestors(locationID)                 -- nearest first, primary chain
 Locations:GetContainingLocations(locationID)       -- all physical containers (parent + within closure)
 Locations:GetContinents(locationID)                -- all containing continents; no entrance/association traversal
+Locations:GetCityRegions()                        -- read-only canonical city -> zone navigation contexts
 Locations:GetRelations(locationID, relation)       -- ordered ID array
 Locations:GetMaps(locationID)                     -- qualified representations
 Locations:GetName(locationID, locale)              -- preferred name or fallback

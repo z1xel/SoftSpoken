@@ -105,7 +105,7 @@ local function Build(data,content)
     self.retired=data.retired or {}
     self.availability=view.availability or {}
     self.bindings={}; self.representations={}; self.identifiers={}; self.children={}
-    self.relations={}; self.exact={}; self.folded={}; self.mapSets={}; self.maps={}
+    self.relations={}; self.cityRegions={}; self.exact={}; self.folded={}; self.mapSets={}; self.maps={}
     self.content={}; self.legacy={}; self.contentByLocation={}
     for id,e in pairs(self.entities) do
         assert(type(e.name)=="string" and type(e.kind)=="string","invalid entity")
@@ -131,10 +131,17 @@ local function Build(data,content)
     for _,list in pairs(self.identifiers) do table.sort(list,MapLess) end
     for _,r in ipairs(view.relations or EMPTY) do
         assert(self.entities[r.from] and self.entities[r.to] and r.from~=r.to,"invalid relation")
-        assert(r.relation=="within" or r.relation=="associatedWith" or r.relation=="entranceIn" or r.relation=="exteriorOf","invalid relation type")
+        assert(r.relation=="within" or r.relation=="associatedWith" or r.relation=="entranceIn" or r.relation=="exteriorOf" or r.relation=="cityRegion","invalid relation type")
         AddSet(Bucket(self.relations,r.from),r.relation,r.to)
         if r.relation=="associatedWith" then AddSet(Bucket(self.relations,r.to),r.relation,r.from) end
         if r.relation=="exteriorOf" then AddSet(Bucket(self.relations,r.to),"hasExterior",r.from) end
+        if r.relation=="cityRegion" then
+            assert(self.entities[r.from].kind=="city" and self.entities[r.to].kind=="zone",
+                "invalid city region")
+            assert(not self.cityRegions[r.from],"duplicate city region")
+            self.cityRegions[r.from]=r.to
+            AddSet(Bucket(self.relations,r.to),"regionalCity",r.from)
+        end
     end
     for _,kinds in pairs(self.relations) do
         for kind,set in pairs(kinds) do kinds[kind]=Ordered(set) end
@@ -353,6 +360,12 @@ end
 function Registry:GetRelations(id,relation)
     id=self:ResolveCanonical(id)
     return id and (self.relations[id] or EMPTY)[relation] or EMPTY
+end
+
+-- Reviewed city-to-region navigation context, not physical containment.
+-- Like other registry collections, this canonical mapping is read-only.
+function Registry:GetCityRegions()
+    return self.cityRegions or EMPTY
 end
 
 function Registry:GetMaps(id)

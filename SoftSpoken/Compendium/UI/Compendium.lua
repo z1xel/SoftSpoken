@@ -15,8 +15,30 @@ Compendium.ICON = "Interface\\Icons\\INV_Misc_Book_11"
 -- The 1.12 client has no retail C_Map; these known IDs are sufficient here.
 Compendium.WORLD = 947
 Compendium.CONTINENTS = { 1414, 1415 }
-Compendium.CITY_IN = { [1453]=1429, [1454]=1411, [1455]=1426,
-              [1456]=1412, [1457]=1438, [1458]=1420 }
+-- Project the shared canonical city-region relationships to legacy map
+-- keys for existing presentation consumers. Never use these as containment.
+local cityRegistry = SpokenEnv and SpokenEnv.Locations
+if cityRegistry and cityRegistry:IsReady() then
+    local function ContentMap(id)
+        local selected
+        for _,binding in ipairs(cityRegistry:GetContentBindings(id)) do
+            if binding.namespace=="upstreamUiMap" and binding.sourceScope=="spoken_classic" then
+                if selected and selected~=binding.value then return nil end
+                selected=binding.value
+            end
+        end
+        return selected
+    end
+    Compendium.CITY_IN = {}
+    for city,region in pairs(cityRegistry:GetCityRegions()) do
+        local cityMap,regionMap=ContentMap(city),ContentMap(region)
+        if cityMap and regionMap then Compendium.CITY_IN[cityMap]=regionMap end
+    end
+else
+    -- Compatibility only: standalone rendering/tests or unavailable registry.
+    Compendium.CITY_IN = { [1453]=1429, [1454]=1411, [1455]=1426,
+                  [1456]=1412, [1457]=1438, [1458]=1420 }
+end
 local KNOWN_CONTINENT = {}
 for _,id in ipairs({1411,1412,1413,1438,1439,1440,1441,1442,1443,1444,
     1445,1446,1447,1448,1449,1450,1451,1452,1454,1456,1457}) do
