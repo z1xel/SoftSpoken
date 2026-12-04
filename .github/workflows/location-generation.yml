@@ -5,6 +5,8 @@ on:
       - 'tools/locations/**'
       - 'SoftSpoken/Locations/**'
       - 'tests/location_registry.lua'
+      - 'tests/location_instance_entrances.lua'
+      - 'tests/load_location_registry.lua'
       - 'tests/location_registry_octo.lua'
       - 'tests/places_static_poi_stage.lua'
       - 'tests/places_map_hover.lua'
@@ -23,6 +25,8 @@ on:
       - 'tools/locations/**'
       - 'SoftSpoken/Locations/**'
       - 'tests/location_registry.lua'
+      - 'tests/location_instance_entrances.lua'
+      - 'tests/load_location_registry.lua'
       - 'tests/location_registry_octo.lua'
       - 'tests/places_static_poi_stage.lua'
       - 'tests/places_map_hover.lua'
@@ -49,6 +53,7 @@ jobs:
       - run: lua5.1 tests/location_registry.lua
       - run: lua5.1 tests/location_registry_octo.lua
       - run: lua5.1 tests/location_g5.lua
+      - run: lua5.1 tests/location_instance_entrances.lua
       - run: lua5.1 tests/places_static_poi_stage.lua
       - run: lua5.1 tests/places_map_hover.lua
       - run: lua5.1 tests/places_overlay_ownership.lua
