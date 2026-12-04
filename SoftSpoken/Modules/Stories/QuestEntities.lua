@@ -35,6 +35,99 @@ local function Source(field,value)
     local spec=sourceTypes[field]
     return {field=field,namespace=spec.namespace,scope=spec.scope,value=value}
 end
+-- Q2: typed participant identity and relationships are independent of
+-- language, GUID encoding, audio packs, and the character's current faction.
+-- A typed ID is a reference in the existing corpus, not proof of a spawn.
+local nameFields={creature="npcNames",gameobject="objectNames",item="itemNames"}
+local function PositiveID(value)
+    local id=tonumber(value)
+    if id and id>0 and id==math.floor(id) then return id end
+end
+function Entities:GetParticipant(kind,id)
+    id=PositiveID(id)
+    local field=nameFields[kind]
+    if not id or not field then return nil end
+    local raw=Corpus()
+    local names=raw and raw[field]
+    local name=names and names[id]
+    return {key=kind..":"..id,kind=kind,id=id,
+        baseName=type(name)=="string" and name or nil}
+end
+-- Interpret legacy field shape in exactly one place. Role and faction
+-- belong to the relationship; they are not properties of the participant.
+-- Retain source fields and array order for provenance and compatibility.
+local participantFields={
+    {field="starter",role="starter",kind="creature"},
+    {field="starterObject",role="starter",kind="gameobject"},
+    {field="starterItem",role="starter",kind="item"},
+    {field="starterAlliance",role="starter",kind="creature",faction="Alliance"},
+    {field="starterHorde",role="starter",kind="creature",faction="Horde"},
+    {field="starters",role="starter",kind="creature",alternative=true},
+    {field="ender",role="ender",kind="creature"},
+    {field="enderObject",role="ender",kind="gameobject"},
+    {field="enders",role="ender",kind="creature",alternative=true},
+    {field="enderObjects",role="ender",kind="gameobject",alternative=true},
+}
+local function Participants(raw)
+    local result={}
+    if not raw then return result end
+    local function Add(spec,value)
+        local id=PositiveID(value)
+        if not id then return end
+        table.insert(result,{key=spec.kind..":"..id,kind=spec.kind,id=id,
+            role=spec.role,faction=spec.faction,alternative=spec.alternative or false,
+            sourceField=spec.field})
+    end
+    for _,spec in ipairs(participantFields) do
+        local value=raw[spec.field]
+        if spec.alternative then
+            if type(value)=="table" then
+                for _,id in ipairs(value) do Add(spec,id) end
+            end
+        else Add(spec,value) end
+    end
+    return result
+end
+function Entities:GetParticipants(id)
+    return Participants(Records()[id])
+end
+-- A participant can occupy both roles, and a role may have alternatives.
+-- Return candidates rather than deciding that every participant speaks.
+-- The stage resolver retains the established explicit-ender / same-giver
+-- fallback policy. Live interaction and pack fallback are handled outside
+-- this source adapter.
+local function RoleCandidates(relationships,role,faction)
+    local alternatives,seen={},{}
+    local first,factionMatch
+    local hasRole=false
+    for _,p in ipairs(relationships) do
+        if p.role==role then
+            hasRole=true
+            if not p.faction or p.faction==faction then
+                if p.alternative then
+                    if not seen[p.key] then
+                        seen[p.key]=true;table.insert(alternatives,p)
+                    end
+                elseif p.faction then factionMatch=factionMatch or p
+                else first=first or p end
+            end
+        end
+    end
+    -- Explicit multiple candidates must not collapse to a pack-selected NPC.
+    if table.getn(alternatives)>1 then return alternatives,hasRole end
+    local single=factionMatch or first or alternatives[1]
+    return single and {single} or {},hasRole
+end
+function Entities:GetSpeakerCandidates(id,stage,faction)
+    if stage~="accept" and stage~="progress" and stage~="complete" then return {} end
+    local relationships=self:GetParticipants(id)
+    if stage~="accept" then
+        local enders=RoleCandidates(relationships,"ender",faction)
+        if table.getn(enders)>0 then return enders,"ender" end
+    end
+    local starters=RoleCandidates(relationships,"starter",faction)
+    return starters,stage=="accept" and "starter" or "starterFallback"
+end
 local function Normalize(id,raw)
     if not raw then return nil end
     local references={}
@@ -59,7 +152,8 @@ local function Normalize(id,raw)
     return {id=id,baseTitle=raw[1],
         catalogue={references=references,sortID=raw.sort},
         eligibility={raceMask=raw.races,classMask=raw.classes},
-        previousID=raw.prev,chainLabel=chainLabel,noText=raw.notext}
+        previousID=raw.prev,chainLabel=chainLabel,noText=raw.notext,
+        participants=Participants(raw)}
 end
 -- Fresh normalized structural entity; no mutable reference to source records.
 function Entities:Get(id) return Normalize(id,Records()[id]) end

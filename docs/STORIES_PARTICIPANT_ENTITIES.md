@@ -1,0 +1,9 @@
+# Q2 — typed quest participant relationships
+
+Base a4dc654a7655de6c8e95e8e9b2eda68e9e45b08e; Q1 passed all four CI workflows.
+
+The existing quest provider is now the only structural interpreter of the ten starter/ender fields. Each normalized quest includes fresh participant relationships, with a typed key (creature:id, gameobject:id or item:id), role, optional faction, alternative flag and source-field provenance. The same typed ID references the same participant across quests and roles without duplicating its name. GetParticipant(kind,id) reads the existing source name lazily; a typed ID alone is not a claim about a spawn or a known name. No separate database, new persisted state, generated data, or changes to voice packs.
+
+GetSpeakerCandidates applies the existing explicit ender / same-giver fallback rules and respects faction restrictions. Multiple candidates stay ambiguous; single explicit candidates outrank pack guesses. Singleton alternative lists and duplicate alternative IDs are handled as single known identities, with all original relationships preserved for audit. The shipped corpus has no such isolated singleton list/duplicate ambiguity changes. The existing public SpeakerResolver APIs still return GUID kinds and legacy mixed candidate-list shape for existing UI consumers. Live GUIDs, missing metadata pack fallback and localized/pack name precedence are unchanged. Q3 will standardize stages; Q4 will improve locale handling. No new factual speaker assignments were made.
+
+The regression audits every source relationship, unique typed identity, all three quest stages across Alliance/Horde/unknown faction, plus typed collisions, faction holds, malformed references and source non-mutation. All 1,906 records without explicit participant fields remain without invented participants; legacy packs may still supply a fallback speaker.

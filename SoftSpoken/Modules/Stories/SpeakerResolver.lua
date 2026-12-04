@@ -41,85 +41,47 @@ function SpeakerResolver:StageForEvent(event)
     if event == events.QuestComplete then return "complete" end
 end
 
--- A quest stage may have several legitimate NPC speakers. A static quest ID
--- cannot select among them; actual dialogue has a GUID, whereas the Compendium
--- should display the entire set rather than pick an arbitrary pack fallback.
+-- Translate the language-independent participant kinds only at the GUID
+-- boundary. The quest provider owns all imported participant fields.
+local Entities=assert(_G.SSCQuestEntities,"QuestEntities must load before SpeakerResolver")
+local function ToGUID(kind)
+    local types=Enums.GUID
+    if kind=="creature" then return types.Creature end
+    if kind=="gameobject" then return types.GameObject end
+    if kind=="item" then return types.Item end
+end
+local function FromGUID(kind)
+    local types=Enums and Enums.GUID
+    if not types or not kind then return nil end
+    if type(types.IsCreature)=="function" and types:IsCreature(kind) then return "creature" end
+    if kind==types.GameObject then return "gameobject" end
+    if kind==types.Item then return "item" end
+end
+local function Candidates(id,stage)
+    return Entities:GetSpeakerCandidates(id,stage,SafeCall(UnitFactionGroup,"player"))
+end
+-- The canonical candidate list is fully typed. Keep the legacy public
+-- MultipleSpeakers return shape at this boundary for existing UI callers.
 function SpeakerResolver:MultipleSpeakers(questID, stage)
-    local id = PositiveID(questID)
-    if not id or (stage ~= "accept" and stage ~= "progress" and stage ~= "complete") then return nil end
-    local corpus = rawget(_G, "SpokenQuestsCompendium")
-    local quest = corpus and corpus.quests and corpus.quests[id]
-    if not quest then return nil end
-    local speakers
-    if stage == "accept" then
-        speakers = quest.starters
-    else
-        if type(quest.enderObjects) == "table" then
-            -- Retain both NPC and world-object completion candidates.
-            -- Numeric IDs remain NPCs; objects carry their GUID kind.
-            speakers = {}
-            for _, npc in ipairs(quest.enders or {}) do
-                if PositiveID(npc) then table.insert(speakers, npc) end
-            end
-            for _, object in ipairs(quest.enderObjects) do
-                local id = PositiveID(object)
-                if id then
-                    table.insert(speakers, { kind = Enums.GUID.GameObject, id = id })
-                end
-            end
-        else
-            speakers = quest.enders
-        end
-        if not speakers and not quest.ender and not quest.enderObject then
-            speakers = quest.starters
-        end
+    local id=PositiveID(questID)
+    if not id then return nil end
+    local candidates=Candidates(id,stage)
+    if table.getn(candidates)<=1 then return nil end
+    local result={}
+    for _,p in ipairs(candidates) do
+        if p.kind=="creature" then table.insert(result,p.id)
+        else table.insert(result,{kind=ToGUID(p.kind),id=p.id}) end
     end
-    if type(speakers) == "table" and table.getn(speakers) > 1 then
-        return speakers
-    end
+    return result
 end
 
--- Data/Compendium.lua is loaded after the narrator module. Read it lazily,
--- without requiring the Compendium window or any of its page/list modules.
 function SpeakerResolver:ForQuest(questID, stage)
-    local id = PositiveID(questID)
-    if not id or (stage ~= "accept" and stage ~= "progress" and stage ~= "complete") then return nil end
-
-    local corpus = rawget(_G, "SpokenQuestsCompendium")
-    local quest = corpus and corpus.quests and corpus.quests[id]
-    if quest then
-        -- Never choose one of several valid NPCs just because a legacy pack
-        -- happens to contain a single quest-giver fallback.
-        if self:MultipleSpeakers(id, stage) then return nil end
-        if stage ~= "accept" then
-            local ender = PositiveID(quest.ender)
-            if ender then return Enums.GUID.Creature, ender end
-            local object = PositiveID(quest.enderObject)
-            if object then return Enums.GUID.GameObject, object end
-        end
-
-        -- Explicit corpus starters override pack metadata. When there is no
-        -- ender, the same starter also serves progress/completion as before.
-        -- Some quests use different NPCs for Alliance and Horde, including
-        -- hand-in when no explicit ender is recorded. Never guess a side.
-        if quest.starterAlliance or quest.starterHorde then
-            local faction = SafeCall(UnitFactionGroup, "player")
-            local factionStarter
-            if faction == "Alliance" then
-                factionStarter = PositiveID(quest.starterAlliance)
-            elseif faction == "Horde" then
-                factionStarter = PositiveID(quest.starterHorde)
-            end
-            if factionStarter then return Enums.GUID.Creature, factionStarter end
-        end
-
-        local starter = PositiveID(quest.starter)
-        if starter then return Enums.GUID.Creature, starter end
-        local object = PositiveID(quest.starterObject)
-        if object then return Enums.GUID.GameObject, object end
-        local item = PositiveID(quest.starterItem)
-        if item then return Enums.GUID.Item, item end
-    end
+    local id=PositiveID(questID)
+    if not id or (stage~="accept" and stage~="progress" and stage~="complete") then return nil end
+    local candidates=Candidates(id,stage)
+    if table.getn(candidates)>1 then return nil end
+    local participant=candidates[1]
+    if participant then return ToGUID(participant.kind),participant.id end
 
     -- Legacy quests with no corpus starter still use the pack's giver lookup.
     -- The same pack fallback remains in place for absent ender metadata.
@@ -137,20 +99,10 @@ function SpeakerResolver:Name(kind, id, fallback)
     if type(name) == "string" and name ~= "" then return name end
     -- A source-backed name may fill gaps in installed voice pack metadata.
     -- Pack-provided names always take precedence for NPCs, objects and items.
-    local types = Enums and Enums.GUID
-    local corpus = rawget(_G, "SpokenQuestsCompendium")
-    local fallbackNames
-    if types and kind and id and corpus then
-        if type(types.IsCreature) == "function" and types:IsCreature(kind) then
-            fallbackNames = corpus.npcNames
-        elseif kind == types.GameObject then
-            fallbackNames = corpus.objectNames
-        elseif kind == types.Item then
-            fallbackNames = corpus.itemNames
-        end
+    local participant=Entities:GetParticipant(FromGUID(kind),id)
+    if participant and participant.baseName and participant.baseName~="" then
+        return participant.baseName
     end
-    local mapped = fallbackNames and fallbackNames[id]
-    if type(mapped) == "string" and mapped ~= "" then return mapped end
     return fallback
 end
 

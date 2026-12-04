@@ -11,6 +11,7 @@ on:
       - "tests/stories_global_chains.lua"
       - "tests/stories_final_audit.lua"
       - "tests/stories_quest_entities.lua"
+      - "tests/stories_participant_entities.lua"
       - "tests/compendium_startup_gate.lua"
       - "tests/compendium_pvp_categories.lua"
       - "SoftSpoken/Locations/**"
@@ -25,6 +26,7 @@ on:
       - "tests/stories_global_chains.lua"
       - "tests/stories_final_audit.lua"
       - "tests/stories_quest_entities.lua"
+      - "tests/stories_participant_entities.lua"
       - "tests/compendium_startup_gate.lua"
       - "tests/compendium_pvp_categories.lua"
       - "SoftSpoken/Locations/**"
@@ -59,4 +61,5 @@ jobs:
           lua5.1 tests/stories_global_chains.lua
           lua5.1 tests/stories_final_audit.lua
           lua5.1 tests/stories_quest_entities.lua
+          lua5.1 tests/stories_participant_entities.lua
           lua5.1 tests/compendium_startup_gate.lua

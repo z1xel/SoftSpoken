@@ -124,8 +124,10 @@ SpokenQuestsCompendium = {
     }
 }
 
+dofile("SoftSpoken/Modules/Stories/QuestEntities.lua")
 dofile("SoftSpoken/Modules/Stories/SpeakerResolver.lua")
 local R = VoiceOver.SpeakerResolver
+local E = SSCQuestEntities
 local function quest(id, stage, kind, speaker)
     local gotKind, gotSpeaker = R:ForQuest(id, stage)
     equal(gotKind, kind, "quest " .. id .. " " .. stage .. " kind")
@@ -497,6 +499,8 @@ assert(string.find(voiceSource,
     "live quest-dialog fields should preserve an actual portrait GUID")
 local xml = assert(io.open("SoftSpoken/Modules/Stories/addon.xml", "r")):read("*a")
 local resolverPos = assert(string.find(xml, 'file="SpeakerResolver.lua"', 1, true))
+assert(assert(string.find(xml, 'file="QuestEntities.lua"', 1, true)) < resolverPos,
+    "quest entity provider must load before speaker resolver")
 local playerPos = assert(string.find(xml, 'file="NarrationSource.lua"', 1, true))
 assert(resolverPos < playerPos, "resolver must load before narrator")
 print("PASS: unified Stories speaker resolution, stage identities and faceless fallbacks")
