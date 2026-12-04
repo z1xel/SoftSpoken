@@ -2,18 +2,18 @@
 SpokenEnv=setmetatable({}, {__index=_G})
 local r,data=dofile("tests/load_location_registry.lua")()
 local expected={
-    {"darnassus","teldrassil","kalimdor",1457,1438},
-    {"ironforge","dun_morogh","eastern_kingdoms",1455,1426},
-    {"orgrimmar","durotar","kalimdor",1454,1411},
-    {"stormwind_city","elwynn_forest","eastern_kingdoms",1453,1429},
-    {"thunder_bluff","mulgore","kalimdor",1456,1412},
-    {"undercity","tirisfal_glades","eastern_kingdoms",1458,1420},
+    {"darnassus","teldrassil","kalimdor",1457,1438,1657},
+    {"ironforge","dun_morogh","eastern_kingdoms",1455,1426,1537},
+    {"orgrimmar","durotar","kalimdor",1454,1411,1637},
+    {"stormwind_city","elwynn_forest","eastern_kingdoms",1453,1429,1519},
+    {"thunder_bluff","mulgore","kalimdor",1456,1412,1638},
+    {"undercity","tirisfal_glades","eastern_kingdoms",1458,1420,1497},
 }
 local function count(t) local n=0;for _ in pairs(t) do n=n+1 end;return n end
 local function has(t,v) for _,x in ipairs(t) do if x==v then return true end end return false end
 assert(count(r:GetCityRegions())==6)
 for _,row in ipairs(expected) do
-    local city,region,continent,cm,rm=unpack(row)
+    local city,region,continent,cm,rm,native=unpack(row)
     assert(r:GetCityRegions()[city]==region)
     local targets=r:GetRelations(city,"cityRegion")
     assert(table.getn(targets)==1 and targets[1]==region)
@@ -23,7 +23,8 @@ for _,row in ipairs(expected) do
     assert(not r:IsWithin(city,region),"presentation relation leaked into containment")
     assert(not has(r:GetContainingLocations(city),region))
     assert(r:ByUiMapID(cm)==city and r:ByUiMapID(rm)==region)
-    assert(r:GetMapSubject("upstreamUiMap",cm,"spoken_classic")==city)
+    assert(r:GetMapSubject("nativeUiMap",native,"octo_20261126")==city)
+    assert(r:ByNativeMapID(native)==city)
 end
 assert(not r:GetCityRegions()["gilneas_city"],"instanced city is not a capital city")
 assert(not r:GetCityRegions()["unknown_location"])
