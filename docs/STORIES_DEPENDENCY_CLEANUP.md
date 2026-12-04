@@ -10,3 +10,5 @@ Base: 1f29c65e0f3c7388fece60c1465aada0df1fa5d9 (S4). S4 passed all four triggere
 - Removed unused legacySeasonal tree flag; it was a source filing hint, not actual availability. Winter Veil Vale remains a zone in Other Lands. E6 is still outstanding; the archived table preserves the historic seasonal hint.
 
 No changes to quest IDs, chain grouping, dialogue, audio, registry data or storage. Tests now compare independent raw-source memberships in both resolved and unavailable mode, verify canonical roots and navigation, ensure the tree works without legacy globals, preserve all source scopes/unknown history, and test multi-context instance deduplication. The release gate counts actual distinct quest-area references rather than requiring the old table.
+
+The offline inventory generator continues to read the archived table, preserving historical reference counts and seed-audit inputs. The location-generation workflow tracks the archived path and includes it in its audit artifact.

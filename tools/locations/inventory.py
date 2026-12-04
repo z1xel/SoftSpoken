@@ -118,9 +118,10 @@ def inventory(root, pack=None):
             else:
                 for key in entry:
                     add("Places."+name, mid, "legacyPlace", mid, key)
+    # Historical area references remain inventory evidence, not runtime data.
     for path, name, ns in [("Compendium/UI/MapNames.lua","MapNames","upstreamUiMap"),
                            ("Compendium/UI/DungeonNames.lua","DungeonNames","instanceMap"),
-                           ("Modules/Stories/Data/TurtleAreaMeta.lua","SSCTurtleAreaMeta","areaTable")]:
+                           ("../docs/archive/TurtleAreaMeta.lua","SSCTurtleAreaMeta","areaTable")]:
         for key, entry in table(read(path), name).items():
             add(name, key, ns, key)
             if name == "SSCTurtleAreaMeta":

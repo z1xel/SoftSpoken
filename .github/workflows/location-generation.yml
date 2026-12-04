@@ -3,6 +3,7 @@ on:
   push:
     paths:
       - 'tools/locations/**'
+      - 'docs/archive/TurtleAreaMeta.lua'
       - 'SoftSpoken/Locations/**'
       - 'tests/location_registry.lua'
       - 'tests/location_instance_entrances.lua'
@@ -27,6 +28,7 @@ on:
   pull_request:
     paths:
       - 'tools/locations/**'
+      - 'docs/archive/TurtleAreaMeta.lua'
       - 'SoftSpoken/Locations/**'
       - 'tests/location_registry.lua'
       - 'tests/location_instance_entrances.lua'
@@ -83,6 +85,6 @@ jobs:
             SoftSpoken/Locations/
             tests/location_registry.lua
             tests/location_registry_octo.lua
-            SoftSpoken/Modules/Stories/Data/TurtleAreaMeta.lua
+            docs/archive/TurtleAreaMeta.lua
             /tmp/location-inventory/content-inventory.json
           retention-days: 3
