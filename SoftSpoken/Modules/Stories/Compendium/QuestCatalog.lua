@@ -46,8 +46,11 @@ local function SectionOf(sort)
     end
     return "other"
 end
+local emptyCorpus={quests={},sorts={}}
 local function Raw()
-    return _G.SpokenQuestsCompendium or {quests={},sorts={}}
+    local corpus=_G.SpokenQuestsCompendium
+    if corpus and type(corpus.quests)=="table" then return corpus end
+    return emptyCorpus
 end
 local function SortName(sort)
     if specialNames[sort] then return specialNames[sort] end
@@ -243,8 +246,8 @@ local function SortedKeys(t, names)
 end
 -- The three quest geography fields belong to three pinned CONTENT scopes.
 -- A Tortoise snapshot AreaTable number is not automatically an Octo AreaTable
--- number; a quest sort is never geographical. Keep original entrance/city
--- filing as a presentation projection, not a containment assertion.
+-- number; a quest sort is never geographical. Explicit source filing
+-- references remain provenance, not containment assertions.
 local function Registry()
     local r=SpokenEnv and SpokenEnv.Locations
     if r and r:IsReady() then return r end

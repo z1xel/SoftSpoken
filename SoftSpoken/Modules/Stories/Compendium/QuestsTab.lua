@@ -9,6 +9,7 @@ local QuestCatalog=SSCQuestCatalog
 local Preload=SSCQuestPortraitPreload
 local list,panel,page,details,tree
 local treeRevision=-1
+local treeRegistry,treeCorpus,treeLocale,treeCharacter
 local selectedQuestID
 local chainView,chainExpanded
 local opened={ ["location:kalimdor"]=true,["location:eastern_kingdoms"]=true,["section:other"]=true }
@@ -35,17 +36,31 @@ local function Settings(key,value)
     return QuestState:Setting(key,value)
 end
 local function EnsureCatalog()
-    if not _G.SpokenQuestsCompendium then
+    local raw=_G.SpokenQuestsCompendium
+    if not raw or type(raw.quests)~="table" then
         QuestsTab.loadError="Quest catalog data is unavailable. Reinstall SoftSpoken."
+        tree=nil;selectedQuestID=nil;chainView=nil
         return nil
     end
     QuestsTab.loadError=nil
-    if not tree or treeRevision~=QuestState.revision then
+    local registry=SpokenEnv and SpokenEnv.Locations
+    if registry and not registry:IsReady() then registry=nil end
+    local locale=GetLocale and GetLocale() or "enUS"
+    local _,raceToken,raceID=UnitRace("player")
+    local _,classToken,classID=UnitClass("player")
+    local character=tostring(raceID or raceToken)..":"..tostring(classID or classToken)
+    if not tree or treeRevision~=QuestState.revision or treeRegistry~=registry or
+       treeCorpus~=raw.quests or treeLocale~=locale or treeCharacter~=character then
+        local before=QuestState.revision
         tree=QuestCatalog:BuildTree()
         QuestState:SeedActive(tree.idSet)
-        -- Newly seeded collapsed quests may extend the tree with custom IDs.
-        if treeRevision~=QuestState.revision then tree=QuestCatalog:BuildTree() end
+        -- Rebuild only if seeding actually changed the journal.
+        if before~=QuestState.revision then tree=QuestCatalog:BuildTree() end
         treeRevision=QuestState.revision
+        treeRegistry,treeCorpus,treeLocale,treeCharacter=registry,raw.quests,locale,character
+        if selectedQuestID and not tree.idSet[selectedQuestID] then
+            selectedQuestID=nil;chainView=nil
+        end
     end
     return tree
 end
@@ -127,7 +142,7 @@ local function ChainRows(roots)
     local chain=selectedQuestID and QuestCatalog:GetQuestChain(selectedQuestID)
     if not chain or chain.id~=chainView then return nil end
     local rows={{kind="section",key="chain:back",label="Back to locations",chainBack=true}}
-    local members,byID={},{}
+    local members,byID,visibleChildren={},{},{}
     local found,completed=0,0
     -- Filter by actual current tree membership first (race/class gates),
     -- then the same discovery/voice filters as geographic browsing.
@@ -135,6 +150,9 @@ local function ChainRows(roots)
         if roots.idSet[member.id] and IsVisible(member.id) and Match(QuestCatalog:Title(member.id)) then
             table.insert(members,member)
             byID[member.id]=member
+            if member.previousID then
+                visibleChildren[member.previousID]=(visibleChildren[member.previousID] or 0)+1
+            end
             if QuestState:IsSeen(member.id) then found=found+1 end
             if QuestState:IsCompleted(member.id) then completed=completed+1 end
         end
@@ -155,7 +173,7 @@ local function ChainRows(roots)
         for _,member in ipairs(members) do
             local prior=byID[member.previousID]
             local depth=prior and (depths[prior.id] or 0) or 0
-            if prior and prior.branchCount>1 then depth=math.min(3,depth+1) end
+            if prior and (visibleChildren[prior.id] or 0)>1 then depth=math.min(3,depth+1) end
             depths[member.id]=depth
             table.insert(rows,{kind="quest",leaf=true,id=member.id,depth=1+depth,
                 label=QuestCatalog:Title(member.id),
@@ -226,9 +244,13 @@ function QuestsTab:Refresh()
     end
 end
 function QuestsTab:ToggleChainView()
+    local roots=EnsureCatalog()
+    if not roots then self:Refresh();return end
     if chainView then chainView=nil
     else
-        local chain=selectedQuestID and QuestCatalog:GetQuestChain(selectedQuestID)
+        if not selectedQuestID or not roots.idSet[selectedQuestID] or
+           (not QuestState:IsSeen(selectedQuestID) and not Settings("unlock")) then return end
+        local chain=QuestCatalog:GetQuestChain(selectedQuestID)
         if not chain then return end
         chainView=chain.id
         chainExpanded=true
@@ -250,6 +272,10 @@ function QuestsTab:Select(item)
         local roots=EnsureCatalog()
         if item.locked or not roots or not roots.idSet[item.id] or not IsVisible(item.id) or
             (not QuestState:IsSeen(item.id) and not Settings("unlock")) then return end
+        if chainView then
+            local chain=QuestCatalog:GetQuestChain(item.id)
+            if not chain or chain.id~=chainView then return end
+        end
         selectedQuestID=item.id
     else
         if filter~="" then

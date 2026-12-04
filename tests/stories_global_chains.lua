@@ -103,12 +103,19 @@ end
 local rows=Rows()
 eq(rows[31],nil);assert(rows[10] and rows[20] and rows[21] and rows[30])
 eq(rows[30].locked,true);eq(rows[10].locked,false)
+eq(rows[20].depth,2);eq(rows[30].depth,2)
+eq(rows[21].depth,2)
+-- Reject forged cross-chain selections even if the quest exists and is unlocked.
+settings.unlock=true
+T:Select({leaf=true,id=40});eq(pageEntry.title,"Branch A")
+settings.unlock=false
 T:Select({leaf=true,id=30});eq(pageEntry.title,"Branch A")
 settings.unlock=true
 T:Select({leaf=true,id=30});eq(pageEntry.title,"Branch B")
 T:Select({leaf=true,id=31});eq(pageEntry.title,"Branch B")
 settings.foundOnly=true
 rows=Rows();assert(rows[10] and rows[20]);eq(rows[21],nil);eq(rows[30],nil)
+eq(rows[20].depth,1,"hidden branches must not influence indentation")
 settings.voicedOnly=true;voice[20]=true
 rows=Rows();assert(rows[20]);eq(rows[10],nil)
 settings.foundOnly=false;settings.voicedOnly=false
@@ -119,4 +126,30 @@ pageEntry.onSubtitle()
 local back=T:BuildRows()[1];eq(back.chainBack,true)
 T:Select(back);eq(T:BuildRows()[1].chainBack,nil)
 eq(C:BuildTree().total,10)
+-- No journal revision change: recover canonical navigation on registry
+-- readiness, and invalidate the tree on character or corpus changes.
+local function HasGroup(key)
+    for _,row in ipairs(T:BuildRows()) do if row.key==key then return true end end
+end
+eq(HasGroup("location:eastern_kingdoms"),nil)
+SpokenEnv=setmetatable({}, {__index=_G})
+local registry=dofile("tests/load_location_registry.lua")()
+eq(HasGroup("location:eastern_kingdoms"),true)
+SpokenEnv.Locations=nil
+eq(HasGroup("location:eastern_kingdoms"),nil)
+SpokenEnv.Locations=registry
+settings.unlock=true
+class="PALADIN"
+T:Select({leaf=true,id=31})
+eq(pageEntry.title,"Restricted branch")
+class="WARRIOR"
+T:Refresh();eq(pageEntry.title,"Stories")
+T:Select({leaf=true,id=20})
+eq(pageEntry.title,"Branch A")
+SpokenQuestsCompendium={quests={[100]={"Replacement",zones={1429}}},sorts={}}
+T:Refresh();eq(pageEntry.title,"Stories")
+T:Select({leaf=true,id=100});eq(pageEntry.title,"Replacement")
+SpokenQuestsCompendium=nil
+T:Refresh();eq(pageEntry.subtitle,"Missing companion data")
+eq(table.getn(T:BuildRows()),0)
 print("PASS: "..groups.." global chains, "..edges.." known links, "..missing.." missing predecessors; cross-zone chain navigation, branching and access guards")

@@ -1,0 +1,16 @@
+# S7 — final Stories refactor audit
+
+Base: 3c32e85966e6b5c4d7bab5c703aeca10ab193b57 (S6). All four S6 workflows passed. The S5 location-inventory correction passed its Location Generation workflow. This audit compares the branch with the original dev base 97ef6e6c89c74d0d60e4686dbabd05886ae9d9b3.
+
+## Scope and invariants
+
+- Git tree comparison: 1,154 protected files (quest catalog, both dialogue tables, QuestState, quest runtime, speaker and dialogue services, audio packs, persistence, migration, queue and sound transport) have identical blob hashes to dev. The sole removed path is the old TurtleAreaMeta runtime file, preserved byte-for-byte in docs/archive. No persistence format, quest text, audio, or imported quest record changes.
+- Shipped roster: 6,646 quests, 4,228 original dialogue records, 2,593 Turtle dialogue overlays, 45 referenced Turtle areas. 5,494 geographic quests and 1,118 sort-only quests; the rest have no source geography or sort. Existing regression checks every direct canonical membership against scoped raw source references, preserves unknown history, verifies representative navigation paths, and rejects numeric collisions.
+- Global chain audit: 3,392 valid predecessor edges, no cycles, three missing predecessors (40382 -> 40381, 80201 -> 80200, 80203 -> 80200). No invented edges or quest records.
+- Added 24 full-corpus character profiles covering unfiltered, all vanilla race tokens, two numeric high-bit race IDs, every supported class token and combined numeric race/class cases. Independent masks and source membership oracle check every direct geographical placement and recursively verify unique completion-count denominators. This tests source eligibility, not whether an individual character can acquire a quest in a live server.
+- Corrected UI cache invalidation for registry readiness/identity, corpus replacement, locale and character classification; avoided an unnecessary second build when journal seeding changes nothing. Clear stale selection when eligibility or corpus changes. Chain branch indentation counts visible children only; reject cross-chain selections and recheck unlock before entering a chain. Existing global-chain adapter tests extended to cover these cases. Missing corpus is safe, with an explicit error page.
+- Catalog regression now also runs the pre-persistence Compendium startup gate. The existing audio-pack, migration, location-generation and module-discovery suites cover mock-client audio, storage, Places/Writings, portraits, journal and manifest integration.
+
+## Outstanding limits
+
+E6 seasonal availability metadata is separate and unfinished. Winter Veil Vale remains a zone with no proven regional ancestry; no guessed seasonal schedule. Existing E1–E5 evidence holds (including ambiguous exteriors and native map contexts) remain documented. Chain links reflect the imported source, not independently verified prerequisites or objective locations. All visual behavior and actual client-specific APIs still require a live Turtle/Octo smoke test; Lua 5.1 CI and mocked UI are not live 1.12 client validation. Shared Compendium compatibility tables remain for other modules. This branch is not merged into dev or main.
