@@ -76,6 +76,44 @@ eq(SSCQuestState:MapName(1429),"Elwynn Forest")
 local geographic,refs,sorts=0,0,0
 for id,entry in pairs(quests) do
     local places=C:GetGeography(id)
+    local assignments=C:GetLocationAssignments(id)
+    eq(table.getn(assignments),table.getn(places),"assignment/projection count "..id)
+    for i,a in ipairs(assignments) do
+        eq(a.locationID,places[i].locationID,"assignment/projection identity "..id)
+        eq(a.status,"resolved","source status "..id)
+        local src=a.source
+        local namespaces={zones={"upstreamUiMap","spoken_classic"},
+            dungeon={"instanceMap","vanilla_instance_catalog"},
+            turtleArea={"areaTable","tortoise_snapshot"}}
+        local scope=assert(namespaces[src.field])
+        eq(src.namespace,scope[1]);eq(src.scope,scope[2])
+        eq(a.locationID,r:ResolveContentIdentifier(scope[1],src.value,scope[2]))
+        eq(a.contextLocationID,a.context and a.context.locationID)
+        assert(table.getn(a.provenance)>0)
+        if a.context then
+            local context=a.context
+            local spec=assert(namespaces[context.field])
+            eq(context.namespace,spec[1]);eq(context.scope,spec[2])
+            eq(context.locationID,r:ResolveContentIdentifier(spec[1],context.value,spec[2]))
+            eq(context.status,"resolved","context status "..id)
+        end
+        for _,evidence in ipairs(a.provenance) do
+            eq(evidence.source.locationID,a.locationID)
+            eq(evidence.context and evidence.context.locationID,a.contextLocationID)
+            if evidence.source.field=="zones" then
+                local found=false
+                for _,v in ipairs(entry.zones) do if v==evidence.source.value then found=true end end
+                assert(found,"unrecorded zone source")
+            elseif evidence.source.field=="dungeon" then
+                eq(evidence.source.value,entry.dungeon)
+                local found=false
+                for _,v in ipairs(entry.zones) do if v==evidence.context.value then found=true end end
+                assert(found,"unrecorded instance filing")
+            else
+                eq(evidence.source.value,entry.turtleArea)
+            end
+        end
+    end
     if type(entry.zones)=="table" and table.getn(entry.zones)>0 or
         type(entry.turtleArea)=="number" and entry.turtleArea>0 then
         geographic=geographic+1
@@ -118,6 +156,14 @@ eq(r:ByUiMapID(100616),"hyjal","expanded Places Hyjal map")
 eq(nodes["dungeon:1427:409"].idSet[7487],true,"attunement retains raid filing")
 eq(nodes["zone:102717"],nil,"Places raid map does not create a quest zone")
 eq(nodes["zone:100616"],nil,"Places region map does not replace quest area")
+local assignment=C:GetLocationAssignments(7487)[1]
+eq(assignment.locationID,"molten_core")
+eq(assignment.source.field,"turtleArea")
+eq(assignment.source.value,2717)
+eq(assignment.contextLocationID,"searing_gorge")
+eq(assignment.context.field,"zones")
+eq(assignment.context.value,1427)
+eq(assignment.status,"resolved")
 local attunement=C:GetGeography(7487)[1]
 eq(attunement.kind,"dungeon")
 eq(attunement.locationID,"molten_core")
@@ -147,6 +193,28 @@ eq(table.getn(C:GetGeography(unknown+2)),0)
 eq(C:GetGeography(unknown+3)[1].locationID,nil)
 eq(table.getn(C:GetGeography(unknown+4)),1)
 eq(table.getn(C:GetGeography(unknown+5)),2)
+local held=C:GetLocationAssignments(unknown+1)[1]
+eq(held.status,"unknown");eq(held.locationID,nil)
+eq(held.source.scope,"tortoise_snapshot");eq(held.source.value,87)
+eq(table.getn(C:GetLocationAssignments(unknown+2)),0)
+local heldMap=C:GetLocationAssignments(unknown+3)[1]
+eq(heldMap.status,"unknown");eq(heldMap.locationID,nil)
+eq(heldMap.source.scope,"spoken_classic")
+local duplicate=C:GetLocationAssignments(unknown+4)
+eq(table.getn(duplicate),1);eq(table.getn(duplicate[1].provenance),2)
+eq(duplicate[1].locationID,"elwynn_forest")
+eq(table.getn(C:GetLocationAssignments(unknown+5)),2)
+-- No native fallback, no persistence, no stale result after registry changes.
+SpokenEnv.Locations=nil
+local unavailable=C:GetLocationAssignments(7487)[1]
+eq(unavailable.status,"unavailable");eq(unavailable.locationID,nil)
+eq(unavailable.context.status,"unavailable")
+SpokenEnv.Locations=r
+eq(C:GetLocationAssignments(7487)[1].status,"resolved")
+local fresh=C:GetLocationAssignments(7487)
+fresh[1].source.value=0
+eq(C:GetLocationAssignments(7487)[1].source.value,2717)
+eq(quests[7487].turtleArea,2717)
 local updated=C:BuildTree()
 eq(updated.total,6652)
 local n=Index(updated)

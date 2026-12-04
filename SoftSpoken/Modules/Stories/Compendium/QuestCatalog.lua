@@ -180,17 +180,30 @@ local function Registry()
     if r and r:IsReady() then return r end
 end
 local function Locale() return GetLocale and GetLocale() or "enUS" end
-local function Content(r,namespace,value,scope)
-    if r and type(value)=="number" then return r:ResolveContentIdentifier(namespace,value,scope) end
+-- Source namespaces are fixed by the imported field, never inferred from
+-- the numeric value. Keep unresolved references explicit and retryable.
+local sourceTypes={
+    zones={namespace="upstreamUiMap",scope="spoken_classic"},
+    dungeon={namespace="instanceMap",scope="vanilla_instance_catalog"},
+    turtleArea={namespace="areaTable",scope="tortoise_snapshot"},
+}
+local function ResolveReference(r,field,value)
+    local source=sourceTypes[field]
+    local id,status
+    if type(value)~="number" then status="unknown"
+    elseif not r then status="unavailable"
+    else id,status=r:ResolveContentIdentifier(source.namespace,value,source.scope) end
+    return {field=field,namespace=source.namespace,scope=source.scope,value=value,
+            locationID=id,status=id and "resolved" or status or "unknown"}
 end
 local function MapLocation(r,value)
-    return Content(r,"upstreamUiMap",value,"spoken_classic")
+    return ResolveReference(r,"zones",value).locationID
 end
 local function InstanceLocation(r,value)
-    return Content(r,"instanceMap",value,"vanilla_instance_catalog")
+    return ResolveReference(r,"dungeon",value).locationID
 end
 local function AreaLocation(r,value)
-    return Content(r,"areaTable",value,"tortoise_snapshot")
+    return ResolveReference(r,"turtleArea",value).locationID
 end
 local function Label(r,id,fallback)
     return (id and r and r:GetName(id,Locale())) or fallback
@@ -243,72 +256,103 @@ local function Zone(r,value)
     return {locationID=id,mapID=UpstreamMap(r,id) or value,
             sourceMapID=value,kind="zone"}
 end
-local function Instance(r,value)
-    local id=InstanceLocation(r,value)
-    return {locationID=id,dungeonID=UniqueValue(r,id,"instanceMap","vanilla_instance_catalog") or value,
-            sourceDungeonID=value,kind="dungeon"}
+-- Canonical assignment model, independent of the legacy category keys.
+-- 'source' identifies the quest's catalogued place. 'context' is only a
+-- source filing reference; it is NOT an objective, containment or entrance
+-- assertion. 'provenance' preserves repeated and aliased source references.
+-- A missing registry or unknown scoped ID never triggers native ID guessing.
+local function ReferenceKey(ref)
+    if not ref then return "" end
+    return ref.locationID or (ref.namespace..":"..ref.scope..":"..tostring(ref.value))
 end
-
--- Shared quest category resolver. Each result carries the actual canonical
--- category identity, its source context, and the original display filing.
--- Cache only within a tree build; do not alter generated quest records.
-local function Geography(entry,r,areaMeta)
-    local result={}
+local function ResolveAssignments(entry,r,areaMeta)
+    local result,byKey={},{}
     if not entry then return result end
+    local function Add(source,context)
+        local key=ReferenceKey(source).."|"..ReferenceKey(context)
+        local evidence={source=source,context=context}
+        local prior=byKey[key]
+        if prior then
+            table.insert(prior.provenance,evidence)
+            return
+        end
+        local item={locationID=source.locationID,status=source.status,
+            contextLocationID=context and context.locationID,
+            source=source,context=context,provenance={evidence}}
+        byKey[key]=item
+        table.insert(result,item)
+    end
+    -- Preserve the imported catalog's existing field precedence. Only
+    -- the extraction of the source references depends on its format.
     if type(entry.zones)=="table" and table.getn(entry.zones)>0 then
-        local seen={}
         for _,value in ipairs(entry.zones) do
-            local z=Zone(r,value)
-            local d=entry.dungeon and Instance(r,entry.dungeon)
-            local key=(z.locationID or ("legacy:"..tostring(z.mapID)))..":"..
-                      (d and (d.locationID or ("legacy:"..tostring(d.dungeonID))) or "")
-            if not seen[key] then
-                seen[key]=true
-                if d then
-                    d.zoneID=z.mapID; d.contextLocationID=z.locationID
-                    d.sourceMapID=value
-                    table.insert(result,d)
-                else
-                    z.zoneID=z.mapID
-                    table.insert(result,z)
-                end
-            end
+            local zone=ResolveReference(r,"zones",value)
+            if entry.dungeon then Add(ResolveReference(r,"dungeon",entry.dungeon),zone)
+            else Add(zone) end
         end
     elseif type(entry.turtleArea)=="number" and entry.turtleArea>0 then
-        local aid=entry.turtleArea
-        local id=AreaLocation(r,aid)
-        local meta=areaMeta[aid]
-        -- Stories filing comes from the reviewed quest-area metadata.
-        -- Additional Places maps are valid geography, not new quest categories.
-        -- Verify the source mapping against the canonical registry when present.
-        local mapID=meta and meta.uiMapID
-        local dungeonID=meta and meta.dungeonMapID
-        if r then
-            if mapID and (not id or MapLocation(r,mapID)~=id) then mapID=nil end
-            if dungeonID and (not id or InstanceLocation(r,dungeonID)~=id) then dungeonID=nil end
-        end
-        -- Reviewed metadata supplies the entrance filing only. If the
-        -- crosswalk disagrees, don't promote the area to a different instance.
-        if mapID then
-            table.insert(result,{kind="zone",locationID=id,zoneID=mapID,
-                sourceAreaID=aid,sourceScope="tortoise_snapshot"})
-        elseif dungeonID and meta and meta.parentZone and
-            (not r or (MapLocation(r,meta.parentZone) and InstanceLocation(r,dungeonID)==id)) then
-            local parent=Zone(r,meta.parentZone)
-            table.insert(result,{kind="dungeon",locationID=id,dungeonID=dungeonID,zoneID=parent.mapID,
-                contextLocationID=parent.locationID,sourceAreaID=aid,sourceScope="tortoise_snapshot"})
-        else
-            local aliases=ContentValues(r,id,"areaTable","tortoise_snapshot")
-            local representative=aliases[1] or aid
-            local presentation=areaMeta[representative] or meta
-            table.insert(result,{kind="area",locationID=id,areaID=representative,
-                sourceAreaID=aid,sourceScope="tortoise_snapshot",meta=presentation,
-                instanceType=InstanceKind(r,id,presentation and presentation.instanceType)})
-        end
+        local source=ResolveReference(r,"turtleArea",entry.turtleArea)
+        local meta=areaMeta[entry.turtleArea]
+        local context
+        if meta and meta.parentZone then context=ResolveReference(r,"zones",meta.parentZone)
+        elseif meta and meta.parentArea then context=ResolveReference(r,"turtleArea",meta.parentArea) end
+        Add(source,context)
     end
     return result
 end
 
+-- S1 compatibility projection. Retain existing categories, numeric IDs and
+-- subtitles while later stages switch the tree to canonical assignments.
+-- Never use a Places-only map binding to decide the kind of a quest category.
+local function ProjectAssignment(item,r,areaMeta)
+    local source,context=item.source,item.context
+    local id,value=item.locationID,source.value
+    if source.field=="zones" then
+        local mapID=UpstreamMap(r,id) or value
+        return {kind="zone",locationID=id,mapID=mapID,zoneID=mapID,sourceMapID=value}
+    elseif source.field=="dungeon" then
+        return {kind="dungeon",locationID=id,
+            dungeonID=UniqueValue(r,id,"instanceMap","vanilla_instance_catalog") or value,
+            sourceDungeonID=value,zoneID=UpstreamMap(r,item.contextLocationID) or context.value,
+            contextLocationID=item.contextLocationID,sourceMapID=context.value}
+    end
+    local aid=value
+    local meta=areaMeta[aid]
+    local mapID=meta and meta.uiMapID
+    local dungeonID=meta and meta.dungeonMapID
+    if r then
+        if mapID and (not id or MapLocation(r,mapID)~=id) then mapID=nil end
+        if dungeonID and (not id or InstanceLocation(r,dungeonID)~=id) then dungeonID=nil end
+    end
+    if mapID then
+        return {kind="zone",locationID=id,zoneID=mapID,
+            sourceAreaID=aid,sourceScope="tortoise_snapshot"}
+    elseif dungeonID and meta and meta.parentZone and
+        (not r or (item.contextLocationID and InstanceLocation(r,dungeonID)==id)) then
+        return {kind="dungeon",locationID=id,dungeonID=dungeonID,
+            zoneID=UpstreamMap(r,item.contextLocationID) or meta.parentZone,
+            contextLocationID=item.contextLocationID,sourceAreaID=aid,sourceScope="tortoise_snapshot"}
+    end
+    local aliases=ContentValues(r,id,"areaTable","tortoise_snapshot")
+    local representative=aliases[1] or aid
+    local presentation=areaMeta[representative] or meta
+    return {kind="area",locationID=id,areaID=representative,
+        sourceAreaID=aid,sourceScope="tortoise_snapshot",meta=presentation,
+        instanceType=InstanceKind(r,id,presentation and presentation.instanceType)}
+end
+local function Geography(entry,r,areaMeta)
+    local result={}
+    for _,item in ipairs(ResolveAssignments(entry,r,areaMeta)) do
+        table.insert(result,ProjectAssignment(item,r,areaMeta))
+    end
+    return result
+end
+
+-- Public canonical input for the subsequent entity-driven tree. A fresh
+-- result is computed on each call; no persistent data or stale cache.
+function QuestCatalog:GetLocationAssignments(questID)
+    return ResolveAssignments(self:Entry(questID),Registry(),_G.SSCTurtleAreaMeta or {})
+end
 function QuestCatalog:GetGeography(questID)
     return Geography(self:Entry(questID),Registry(),_G.SSCTurtleAreaMeta or {})
 end
