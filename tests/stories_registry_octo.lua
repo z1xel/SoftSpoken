@@ -29,8 +29,8 @@ GetLocale=function() return "enUS" end
 CreateFrame=function() return {RegisterEvent=function() end,SetScript=function() end} end
 local nativeMapCalls=0
 C_Map={GetMapInfo=function() nativeMapCalls=nativeMapCalls+1;return {name="WRONG NATIVE NAME"} end}
-dofile(P.."Compendium/QuestState.lua")
 dofile(P.."QuestEntities.lua")
+dofile(P.."Compendium/QuestState.lua")
 dofile(P.."Compendium/QuestCatalog.lua")
 local C=SSCQuestCatalog
 local quests=SpokenQuestsCompendium.quests

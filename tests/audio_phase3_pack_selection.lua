@@ -61,3 +61,39 @@ spoken.GetSoundPath=function(self,file) return "Sounds\\"..file..".mp3" end
 ok,c=resolve();eq(ok,true);eq(c.module,french);eq(c.language,"frFR")
 -- Extension/path validation is metadata validation, not physical MP3 existence.
 print("audio_phase3_pack_selection.lua: Stories tier order, fallback, language and paths passed")
+
+-- The client text locale, not recording preference, determines lookup.
+local locale="deDE"
+GetLocale=function() return locale end
+VoiceOver.FuzzySearchBestKeys=function() return nil end
+VoiceOver.Enums.GUID={Creature=8,GameObject=11,Item=3,IsCreature=function(_,kind) return kind==8 end}
+spoken.LookupLocale="enUS"
+spoken.QuestIDLookup={accept={Same=101,OnlyEnglish=404}}
+spoken.NPCNameLookupByNPCID={[77]="English name"}
+french.LookupLocale="frFR"
+french.QuestIDLookup={accept={Same=102}}
+french.NPCNameLookupByNPCID={[77]="Nom français"}
+local german=register("LanguagePackGerman",1,"deDE",nil,4)
+german.QuestIDLookup={accept={Same=103}}
+german.NPCNameLookupByNPCID={[77]="Deutscher Name"}
+eq(d:GetQuestID("accept","Same","",""),103)
+eq(d:GetQuestID("accept","OnlyEnglish","",""),nil)
+local name,lang=d:GetObjectName(8,77)
+eq(name,"Deutscher Name");eq(lang,"deDE")
+locale="frFR"
+eq(d:GetQuestID("accept","Same","",""),102)
+name,lang=d:GetObjectName(8,77)
+eq(name,"Nom français");eq(lang,"frFR")
+locale="enGB"
+eq(d:GetQuestID("accept","Same","",""),101)
+locale="deDE"
+spoken.ClientLocaleLookups={QuestIDLookup={accept={Localized=104}},
+    NPCNameLookupByNPCID={[78]="Lokalisierter Name"}}
+eq(d:GetQuestID("accept","Localized","",""),104)
+name,lang=d:GetObjectName(8,78)
+eq(name,"Lokalisierter Name");eq(lang,"deDE")
+locale="esES"
+spoken.ClientLocaleLookups=nil
+name,lang=d:GetObjectName(8,77)
+eq(name,"English name");eq(lang,"enUS")
+print("PASS: client-locale quest lookup and participant name resolution independent of voice language")

@@ -152,6 +152,7 @@ SpokenEnv.Version = {IsAnyLegacy=true}
 dofile("SoftSpoken/Core.lua")
 VoiceOver = setmetatable({_G=_G}, {__index=_G})
 dofile("SoftSpoken/Modules/Stories/Enums.lua")
+dofile("SoftSpoken/Modules/Stories/QuestEntities.lua")
 dofile("SoftSpoken/Modules/Stories/QuestRuntime.lua")
 dofile("SoftSpoken/Modules/Places/Runtime.lua")
 dofile("SoftSpoken/Modules/Places/Settings.lua")

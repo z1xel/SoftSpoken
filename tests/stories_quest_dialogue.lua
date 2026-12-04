@@ -7,10 +7,13 @@ local function eq(actual, expected, label)
         tostring(expected) .. ", got " .. tostring(actual))
 end
 
-local journal = { dialogue = {
+local locale="enUS"
+GetLocale=function() return locale end
+local journal = { dialogue = {[101]={accept="Untagged old capture."}},
+    dialogueByLocale={enUS={
     [101] = { accept="Captured acceptance $N." },
     [102] = { accept="   " },
-} }
+}} }
 SpokenEnv={Persistence={character={Stories={journal=journal}}}}
 SpokenQuestsText = {
     [101] = { accept="Base acceptance.", progress="Base progress.", complete="Base completion." },
@@ -76,12 +79,12 @@ eq(SpokenQuestsText[101].accept,"Base acceptance.","original corpus unmodified")
 local notices={}
 dialogue.onCaptured=function(id,stage) notices[#notices+1]={id=id,stage=stage} end
 frame.scripts.OnEvent(frame,"QUEST_DETAIL")
-eq(journal.dialogue[101].accept,"Actual quest offer.","NPC acceptance recorded")
+eq(journal.dialogueByLocale.enUS[101].accept,"Actual quest offer.","NPC acceptance recorded")
 eq(dialogue:Text(101,"accept"),"Actual quest offer.","fresh capture becomes authoritative")
 frame.scripts.OnEvent(frame,"QUEST_PROGRESS")
-eq(journal.dialogue[101].progress,"Actual progress.","NPC progress recorded")
+eq(journal.dialogueByLocale.enUS[101].progress,"Actual progress.","NPC progress recorded")
 frame.scripts.OnEvent(frame,"QUEST_COMPLETE")
-eq(journal.dialogue[101].complete,"Actual reward.","NPC completion recorded")
+eq(journal.dialogueByLocale.enUS[101].complete,"Actual reward.","NPC completion recorded")
 eq(notices[1].stage,"accept","acceptance refresh notification")
 eq(notices[2].stage,"progress","progress refresh notification")
 eq(notices[3].stage,"complete","completion refresh notification")
@@ -95,7 +98,7 @@ eq(fallbackCalls.source,"accept","fallback uses correct stage")
 eq(fallbackCalls.title,"A Quest","fallback uses on-screen quest title")
 eq(fallbackCalls.npc,"Quest Giver","fallback uses on-screen NPC")
 eq(fallbackCalls.text,"Actual quest offer.","fallback uses on-screen dialogue")
-eq(journal.dialogue[104].accept,"Actual quest offer.","fallback quest captured")
+eq(journal.dialogueByLocale.enUS[104].accept,"Actual quest offer.","fallback quest captured")
 eq(notices[4].id,104,"fallback capture notifies observers")
 
 -- No valid ID or text means no mutation or notification.
@@ -143,7 +146,23 @@ local tracking=false
 Spoken={ShouldTrackDiscovery=function() return tracking end}
 state.id=998;state.accept="New dialogue"
 dialogue:CaptureEvent("QUEST_DETAIL")
-eq(journal.dialogue[998],nil,"suspended dialogue")
+eq(journal.dialogueByLocale.enUS[998],nil,"suspended dialogue")
 tracking=true
 dialogue:CaptureEvent("QUEST_DETAIL")
-eq(journal.dialogue[998].accept,"New dialogue","silent dialogue")
+eq(journal.dialogueByLocale.enUS[998].accept,"New dialogue","silent dialogue")
+
+-- Locale isolation, explicit English fallback, and no invented locale for legacy text.
+eq(dialogue:LegacyText(101,"accept"),"Untagged old capture.")
+locale="deDE"
+state.id=101;state.accept="Deutscher Auftrag."
+dialogue:CaptureEvent("QUEST_DETAIL")
+eq(journal.dialogueByLocale.deDE[101].accept,"Deutscher Auftrag.")
+local text,lang,source=dialogue:Text(101,"accept")
+eq(text,"Deutscher Auftrag.");eq(lang,"deDE");eq(source,"captured")
+eq(dialogue:Text(101,"accept","enUS"),"Actual quest offer.")
+locale="frFR"
+text,lang,source=dialogue:Text(101,"accept")
+eq(text,"Actual quest offer.");eq(lang,"enUS");eq(source,"captured")
+eq(dialogue:Text(101,"accept","deDE"),"Deutscher Auftrag.")
+eq(journal.dialogue[101].accept,"Untagged old capture.")
+print("PASS: locale-tagged capture and explicit English fallback; untagged history retained")

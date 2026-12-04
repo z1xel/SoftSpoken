@@ -197,7 +197,7 @@ SSCTurtleQuestText={
     [102]={progress="   ",complete="Turtle Complete"},
     [103]={complete="Turtle Completion $C"},
 }
-SpokenEnv.Persistence.character.Stories.journal={dialogue={[101]={progress="Live Progress $N"}}}
+SpokenEnv.Persistence.character.Stories.journal={dialogue={},dialogueByLocale={enUS={[101]={progress="Live Progress $N"}}}}
 eq(SSCQuestPage:Text(101,"accept"),"Turtle Accept Player","Turtle acceptance override")
 eq(SSCQuestPage:Text(101,"progress"),"Live Progress Player","live text first")
 eq(SSCQuestPage:Text(101,"complete"),"Finish A","fallback stage to original Spoken")

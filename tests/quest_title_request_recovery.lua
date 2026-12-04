@@ -34,6 +34,7 @@ CreateFrame=function()
     function frame:SetScript(name,callback) self[name]=callback end
     return frame
 end
+dofile("SoftSpoken/Modules/Stories/QuestEntities.lua")
 dofile("SoftSpoken/Modules/Stories/Compendium/QuestState.lua")
 local state=SSCQuestState
 local function Event(id,success)
@@ -60,7 +61,7 @@ nativeTitles[101]="Native replacement title"
 Event(101,true)
 eq(state.revision,1,"new native title invalidates tree once")
 eq(refreshes,1,"new native title refreshes Compendium once")
-eq(journal.titles[101],"Native replacement title","native title saved")
+eq(journal.titlesByLocale.enUS[101],"Native replacement title","native title saved")
 eq(state:Title(101,"Curated title",true),"Native replacement title","native title preferred")
 Event(101,true)
 eq(state.revision,1,"late duplicate completion does not rebuild")
@@ -74,7 +75,7 @@ nativeTitles[102]="Unchanged title"
 Event(102,true)
 eq(state.revision,1,"matching title leaves tree untouched")
 eq(refreshes,1,"matching title does not refresh")
-eq(journal.titles[102],"Unchanged title","matching title persisted")
+eq(journal.titlesByLocale.enUS[102],"Unchanged title","matching title persisted")
 
 -- The protected native call may throw or return false. Both outcomes remain
 -- eligible for a later on-demand retry, without per-refresh request floods.
@@ -122,3 +123,38 @@ eq(state.revision,2,"unsolicited native event ignored")
 eq(refreshes,1,"unsolicited event produces no refresh")
 
 print("PASS: native title recovery, cooldown, fallback, duplicate and late events")
+
+-- A different client locale neither reuses a foreign title nor shares a
+-- pending request. Legacy untagged content is preserved but not guessed.
+local locale="deDE"
+GetLocale=function() return locale end
+journal.titles[107]="Untagged"
+nativeTitles[101]=nil
+eq(state:Title(101,"English source"),"Native replacement title")
+nativeTitles[101]="Deutscher Titel"
+eq(state:Title(101),"Deutscher Titel")
+eq(journal.titlesByLocale.deDE[101],"Deutscher Titel")
+nativeTitles[101]=nil
+locale="frFR"
+eq(state:Title(101),"Native replacement title","explicit English fallback")
+eq(state:Title(107),"Quest 107")
+locale="deDE"
+eq(state:Title(101),"Deutscher Titel")
+locale="enGB"
+eq(state:Title(101),"Native replacement title")
+eq(journal.titles[107],"Untagged")
+local E=SSCQuestEntities
+local history={RecentQuestTitleToID={Same=999}}
+eq(E:FindRecentTitleID(history,"Same"),nil)
+E:RememberTitleID(history,"Same",101)
+eq(E:FindRecentTitleID(history,"Same"),101)
+locale="deDE"
+eq(E:FindRecentTitleID(history,"Same"),nil)
+E:RememberTitleID(history,"Same",102)
+eq(E:FindRecentTitleID(history,"Same"),102)
+E:RememberTitleID(history,"Same",103)
+eq(E:FindRecentTitleID(history,"Same"),nil,"ambiguous title not guessed")
+eq(history.RecentQuestTitleToID.Same,999)
+locale="enUS"
+eq(E:FindRecentTitleID(history,"Same"),101)
+print("PASS: locale-isolated title cache and ambiguity-safe title history")

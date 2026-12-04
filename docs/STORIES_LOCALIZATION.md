@@ -1,0 +1,11 @@
+# Q4 — locale-aware Stories content
+
+Quest identity, participant identity, category memberships and stage keys stay language-independent. The existing shared client-language policy is used (including enGB -> enUS). Voice language and voice fallback remain independent.
+
+New character fields are additive: journal.titlesByLocale[locale][questID], journal.dialogueByLocale[locale][questID][stage], and RecentQuestTitleToIDByLocale[locale][title]. Existing untagged titles, dialogue and title lookup tables are retained verbatim, never relabeled based on the current client. Untagged text is not automatically displayed as a known translation; legacy dialogue is explicitly accessible with LegacyText. Existing discovery and completion flags are unchanged. Persistence initializes and validates the new fields without rewriting the old schema; the existing migration copies old data unchanged.
+
+Dialogue resolves captured text in the requested locale, then captured English, Turtle English overlay and original English. It returns text, actual locale and provenance; existing callers use the first result. Titles use the native client, matching cached locale, known English cache, static source title, then numeric placeholder. Requests are reset across locale changes. Participant names prefer localized source/pack metadata in the requested locale, then explicitly English names; the corpus name is an English fallback. Missing translations are not fabricated. No new multilingual corpus, generated translations, voice-pack format changes or data separation.
+
+QuestIDLookup uses the existing client-locale pack lookup contract (ClientLocaleLookups or declared LookupLocale; old packs default through their recorded language). Foreign-language text indices do not participate in fuzzy matching. The recent-title fallback is scoped to the client locale and holds ambiguous titles instead of guessing; native quest IDs still take precedence. Voice packs remain compatible, and metadata dependencies are deliberately deferred.
+
+Regressions exercise locale switching, enGB alias, ambiguity, legacy data retention, name and text fallback, audio-language independence, existing native query cooldowns and persistence. Q3's persistence fixture now loads QuestEntities before QuestRuntime as the manifest does.
