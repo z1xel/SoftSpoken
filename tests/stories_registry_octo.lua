@@ -101,6 +101,16 @@ eq(nodes["zone:1459"].iconType,"pvp")
 eq(nodes["turtle-area:4014"].locationID,"blood_ring")
 eq(nodes["turtle-area:5023"].iconType,"pvp")
 eq(nodes["turtle-area:616"].locationID,"hyjal")
+-- Geographic kind is independent of seasonal availability and old filing.
+eq(nodes["turtle-area:2037"].locationID,"quelthalas")
+eq(nodes["turtle-area:2037"].kind,"zone")
+eq(nodes["turtle-area:2037"].idSet[80370],true)
+eq(nodes["turtle-area:5130"].locationID,"winter_veil_vale")
+eq(nodes["turtle-area:5130"].kind,"zone")
+eq(nodes["turtle-area:5130"].instanceType,"seasonal")
+eq(nodes["turtle-area:5130"].idSet[40743],true)
+eq(r:Get("quelthalas").kind,"zone")
+eq(r:Get("winter_veil_vale").kind,"zone")
 -- Places has separate map keys for these locations, but Stories must retain
 -- the original reviewed quest categories and their canonical identities.
 eq(r:ByUiMapID(102717),"molten_core","expanded Places Molten Core map")

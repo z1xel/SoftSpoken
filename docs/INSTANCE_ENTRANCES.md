@@ -55,7 +55,7 @@ G5 exterior evidence: [G5 implementation](geo-audit-v4/G5-implementation.md), [G
 
 ## Holds and boundaries
 
-- Winter Veil Vale remains `kind=unknown` (seasonal metadata in Stories, not a dungeon/raid classification). Do not silently classify or add an instance edge until that separate review.
+- E5 resolves Winter Veil Vale as `kind=zone`, an instanced holiday zone rather than a dungeon or raid; it is deliberately outside the 40-instance coverage count. See [ENTITY_CLASSIFICATIONS.md](ENTITY_CLASSIFICATIONS.md).
 - Battlegrounds, arenas, transport maps, historical locations and other unclassified map subjects are not part of this dungeon/raid coverage claim.
 - No invented exact portal coordinates, new exteriors, physical parents, availability flags, or quest filing changes.
 - Source-specific differences, alternate transport routes and actual Octo activation/portal placement require native or live validation; the runtime data represents documented entrance geography only.

@@ -9,6 +9,7 @@ on:
       - 'tests/location_instance_exteriors.lua'
       - 'tests/location_regional_containment.lua'
       - 'tests/location_city_regions.lua'
+      - 'tests/location_entity_classifications.lua'
       - 'tests/load_location_registry.lua'
       - 'tests/location_registry_octo.lua'
       - 'tests/places_static_poi_stage.lua'
@@ -32,6 +33,7 @@ on:
       - 'tests/location_instance_exteriors.lua'
       - 'tests/location_regional_containment.lua'
       - 'tests/location_city_regions.lua'
+      - 'tests/location_entity_classifications.lua'
       - 'tests/load_location_registry.lua'
       - 'tests/location_registry_octo.lua'
       - 'tests/places_static_poi_stage.lua'
@@ -63,6 +65,7 @@ jobs:
       - run: lua5.1 tests/location_instance_exteriors.lua
       - run: lua5.1 tests/location_regional_containment.lua
       - run: lua5.1 tests/location_city_regions.lua
+      - run: lua5.1 tests/location_entity_classifications.lua
       - run: lua5.1 tests/places_static_poi_stage.lua
       - run: lua5.1 tests/places_map_hover.lua
       - run: lua5.1 tests/places_overlay_ownership.lua

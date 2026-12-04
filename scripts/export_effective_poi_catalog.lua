@@ -3,11 +3,27 @@
 local root=assert(arg[1],"repository root required")
 local function load(p) dofile(root.."/"..p) end
 SpokenEnv=setmetatable({}, {__index=_G})
-load("SoftSpoken/Locations/Data.lua")
-load("SoftSpoken/Locations/PlacesCatalogExpansion.lua")
-load("SoftSpoken/Locations/G5Geography.lua")
-local data=SpokenEnv.SoftSpokenLocationData
-load("SoftSpoken/Locations/Registry.lua")
+-- Follow the runtime manifest so later reviewed geography layers cannot
+-- silently disappear from the effective POI export.
+local manifest=assert(io.open(root.."/SoftSpoken/addon.xml","r"))
+local xml=manifest:read("*a");manifest:close()
+local data,loaded
+local seen={}
+for file in string.gmatch(xml,'<Include%s+file="([^"]+)"%s*/>') do
+    local path=string.gsub(file,"\\","/")
+    if string.sub(path,1,10)=="Locations/" then
+        assert(not seen[path],"duplicate geography include: "..path)
+        seen[path]=true
+        if path=="Locations/Registry.lua" then
+            data=assert(SpokenEnv.SoftSpokenLocationData)
+            load("SoftSpoken/"..path)
+            loaded=true
+            break
+        end
+        load("SoftSpoken/"..path)
+    end
+end
+assert(loaded,"Locations/Registry.lua not found in addon manifest")
 local r=assert(SpokenEnv.Locations)
 assert(r:IsReady(),r:GetError())
 local P="SoftSpoken/Modules/Places/"
