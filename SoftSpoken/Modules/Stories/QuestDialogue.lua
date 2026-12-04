@@ -3,6 +3,7 @@
 -- Data lookup and capture live here, independently of the Compendium UI or
 -- narrator. Preserve the journal's existing per-quest dialogue format.
 -- Lua 5.0 / WoW 1.12 compatible.
+local Stages=assert(SSCQuestEntities).Stages
 local Dialogue = {}
 VoiceOver.QuestDialogue = Dialogue
 
@@ -49,6 +50,7 @@ end
 -- Per-stage priority: a live Turtle interaction, a validated Turtle-only overlay,
 -- then the original Spoken text. Never overwrite the original corpus in-place.
 function Dialogue:Text(id,stage)
+    if not Stages:Get(stage) then return nil end
     local captured=SavedText(id,stage)
     if type(captured)=="string" and string.find(captured,"%S") then
         return Fill(captured)
@@ -66,23 +68,20 @@ end
 function Dialogue:CaptureEvent(eventName)
     if Spoken and Spoken.ShouldTrackDiscovery and not Spoken:ShouldTrackDiscovery("quests") then return end
     eventName=type(eventName)=="string" and eventName or _G.event
-    local stage=eventName=="QUEST_DETAIL" and "accept" or
-        eventName=="QUEST_PROGRESS" and "progress" or
-        eventName=="QUEST_COMPLETE" and "complete" or nil
-    if not stage then return end
+    local spec=Stages:ForDialogEvent(eventName)
+    if not spec then return end
+    local stage=spec.key
     local v=VoiceOver
     local id=Number((v and v.GetQuestID and API(v.GetQuestID)) or
         (_G.GetQuestID and API(_G.GetQuestID)))
     local title=_G.GetTitleText and API(_G.GetTitleText)
-    local getText=stage=="accept" and _G.GetQuestText or
-        stage=="progress" and _G.GetProgressText or _G.GetRewardText
+    local getText=_G[spec.textGetter]
     local text=getText and API(getText)
     if not id then
         local d=Data()
         if d and d.GetQuestID then
-            local questStage=stage=="accept" and "accept" or stage=="progress" and "progress" or "complete"
             local npc=v and v.Utils and v.Utils.GetNPCName and API(v.Utils.GetNPCName,v.Utils)
-            id=Number(API(d.GetQuestID,d,questStage,title or "",npc or "",text or ""))
+            id=Number(API(d.GetQuestID,d,stage,title or "",npc or "",text or ""))
         end
     end
     if not id or type(text)~="string" or text=="" then return end
@@ -96,8 +95,8 @@ function Dialogue:CaptureEvent(eventName)
 end
 
 local capture=CreateFrame("Frame")
-for _,eventName in ipairs({"QUEST_DETAIL","QUEST_PROGRESS","QUEST_COMPLETE"}) do
-    pcall(capture.RegisterEvent,capture,eventName)
+for _,stage in ipairs(Stages:Keys()) do
+    pcall(capture.RegisterEvent,capture,Stages:Get(stage).dialogEvent)
 end
 capture:SetScript("OnEvent",function(frame,eventName)
     Dialogue:CaptureEvent(eventName)

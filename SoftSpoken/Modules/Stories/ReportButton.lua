@@ -29,19 +29,11 @@ local function IsFrameVisible(frame)
     return frame:IsShown()
 end
 
-local EVENT_PATHS =
-{
-    [Enums.SoundEvent.QuestAccept] = "accept",
-    [Enums.SoundEvent.QuestProgress] = "progress",
-    [Enums.SoundEvent.QuestComplete] = "complete",
-}
-
+local Stages=assert(_G.SSCQuestEntities).Stages
 function ReportButton:TargetForQuest(questID, event)
-    local path = EVENT_PATHS[event]
-    if not path or not questID or questID == 0 then
-        return nil
-    end
-    return format("quest/%d/%s", questID, path)
+    local stage=Stages:ForEvent(event)
+    local ref=stage and Stages:Reference(questID,stage.key)
+    return ref and ref.reportTarget
 end
 
 --- The creature or object behind a GUID, or nil when this client cannot tell us. The two

@@ -12,6 +12,7 @@ setfenv(1, VoiceOver)
 -- below them is shared.
 StoriesNarrator = { source = nil, gossipSource = nil }
 
+local Stages=assert(_G.SSCQuestEntities).Stages
 local TEXTURES = [[Interface\AddOns\SoftSpoken\Textures\]]
 -- The packs that hold quests alone. Every other pack holds gossip too.
 local QUEST_ONLY = {
@@ -26,20 +27,9 @@ function StoriesNarrator:HoldsGossip(module)
 end
 
 local BULLETS = {
-    [Enums.SoundEvent.QuestAccept]   = "quest-accept",
-    [Enums.SoundEvent.QuestProgress] = "quest-progress",
-    [Enums.SoundEvent.QuestComplete] = "quest-complete",
     [Enums.SoundEvent.QuestGreeting] = "gossip",
     [Enums.SoundEvent.Gossip]        = "gossip",
     [Enums.SoundEvent.QuestFollowup] = "quest-complete",
-}
-
--- Explicit stages keep missing progress or reward text from being replaced
--- by the offer. Follow-up/gossip lines have no Compendium quest-text stage.
-local QUEST_STAGES = {
-    [Enums.SoundEvent.QuestAccept]   = "accept",
-    [Enums.SoundEvent.QuestProgress] = "progress",
-    [Enums.SoundEvent.QuestComplete] = "complete",
 }
 
 --------------------------------------------------------------------------------
@@ -239,7 +229,8 @@ function StoriesNarrator:Prepare(soundData)
     -- Preserve live NPC dialogue. A clip without a dialog snapshot resolves
     -- the matching quest stage from the same service as the Compendium:
     -- captured -> Turtle -> original Spoken. Gossip/follow-ups stay separate.
-    local stage = QUEST_STAGES[event]
+    local spec=Stages:ForEvent(event)
+    local stage=spec and spec.key
     local dialogue = QuestDialogue
     if stage and (type(soundData.text) ~= "string" or not string.find(soundData.text, "%S"))
         and soundData.questID and dialogue and dialogue.Text then
@@ -254,7 +245,7 @@ function StoriesNarrator:Prepare(soundData)
     soundData.present = {
         header = soundData.name or "",
         label = soundData.title or (event == Enums.SoundEvent.QuestGreeting and L.OPT_GREETING or (gossip and L.OPT_PACK_GOSSIP or "")),
-        bullet = BULLETS[event],
+        bullet = spec and spec.bullet or BULLETS[event],
         tint = gossip and { 1, 1, 1 } or nil,
         portrait = PortraitFor(soundData),
         transcript = soundData.text,

@@ -59,17 +59,21 @@ local lastQuestEvent
 
 -- Defined with the handlers below, and asked by functions above them.
 local ResolveQuestID, NoteGossipPage
+local Stages=assert(_G.SSCQuestEntities).Stages
 
 -- Each quest event's line: the sound it is keyed by, the data module's name for the
 -- interaction, and the global its text is read from.
-local QUEST_EVENTS = {
-    QUEST_DETAIL = { sound = Enums.SoundEvent.QuestAccept, questStage = "accept",
-        text = function() return GetQuestText and NotSecret(GetQuestText()) or "" end },
-    QUEST_PROGRESS = { sound = Enums.SoundEvent.QuestProgress, questStage = "progress",
-        text = function() return GetProgressText and NotSecret(GetProgressText()) or "" end },
-    QUEST_COMPLETE = { sound = Enums.SoundEvent.QuestComplete, questStage = "complete",
-        text = function() return GetRewardText and NotSecret(GetRewardText()) or "" end },
-}
+local QUEST_EVENTS={}
+local function StageText(spec)
+    return function()
+        local read=_G[spec.textGetter]
+        return read and NotSecret(read()) or ""
+    end
+end
+for _,key in ipairs(Stages:Keys()) do
+    local spec=Stages:Get(key)
+    QUEST_EVENTS[spec.dialogEvent]={sound=spec.event,questStage=spec.key,text=StageText(spec)}
+end
 
 --- GetQuestID for the dialog `event` names. On a legacy client GetQuestID is
 --- Compatibility.lua's substitute, which resolves the quest from the text of the dialog it
@@ -953,7 +957,7 @@ function StoriesAddon:QUEST_DETAIL(_, manual)
 
     Debug:Record("quest-detail", format("QUEST_DETAIL: raw ID %s, title %q, NPC %q",
         tostring(questID or "nil"), questTitle or "", targetName or ""))
-    questID = ResolveQuestID("accept", questID, questTitle, targetName, questText)
+    questID = ResolveQuestID(QUEST_EVENTS.QUEST_DETAIL.questStage, questID, questTitle, targetName, questText)
     if not questID then
         return
     end
@@ -976,7 +980,7 @@ function StoriesAddon:QUEST_DETAIL(_, manual)
     -- print("QUEST_DETAIL", questID, questTitle);
     ---@type SoundData
     local soundData = {
-        event = Enums.SoundEvent.QuestAccept,
+        event = QUEST_EVENTS.QUEST_DETAIL.sound,
         questID = questID,
         name = targetName,
         title = questTitle,
@@ -994,7 +998,7 @@ function StoriesAddon:QUEST_PROGRESS(_, manual)
 
     Debug:Record("quest-progress", format("QUEST_PROGRESS: raw ID %s, title %q, NPC %q",
         tostring(questID or "nil"), questTitle or "", targetName or ""))
-    questID = ResolveQuestID("progress", questID, questTitle, targetName, questText)
+    questID = ResolveQuestID(QUEST_EVENTS.QUEST_PROGRESS.questStage, questID, questTitle, targetName, questText)
     if not questID then
         return
     end
@@ -1005,7 +1009,7 @@ function StoriesAddon:QUEST_PROGRESS(_, manual)
 
     ---@type SoundData
     local soundData = {
-        event = Enums.SoundEvent.QuestProgress,
+        event = QUEST_EVENTS.QUEST_PROGRESS.sound,
         questID = questID,
         name = targetName,
         title = questTitle,
@@ -1023,7 +1027,7 @@ function StoriesAddon:QUEST_COMPLETE(_, manual)
 
     Debug:Record("quest-complete", format("QUEST_COMPLETE: raw ID %s, title %q, NPC %q",
         tostring(questID or "nil"), questTitle or "", targetName or ""))
-    questID = ResolveQuestID("complete", questID, questTitle, targetName, questText)
+    questID = ResolveQuestID(QUEST_EVENTS.QUEST_COMPLETE.questStage, questID, questTitle, targetName, questText)
     if not questID then
         return
     end
@@ -1035,7 +1039,7 @@ function StoriesAddon:QUEST_COMPLETE(_, manual)
     -- print("QUEST_COMPLETE", questID, questTitle);
     ---@type SoundData
     local soundData = {
-        event = Enums.SoundEvent.QuestComplete,
+        event = QUEST_EVENTS.QUEST_COMPLETE.sound,
         questID = questID,
         name = targetName,
         title = questTitle,

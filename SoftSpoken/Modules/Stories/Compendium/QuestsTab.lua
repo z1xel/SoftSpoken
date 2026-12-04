@@ -82,7 +82,8 @@ local function HasVoice(id)
     local events=v and v.Enums and v.Enums.SoundEvent
     if not d or not d.PrepareSound or not events then return false end
     local result=false
-    for _,kind in ipairs({events.QuestAccept,events.QuestProgress,events.QuestComplete}) do
+    for _,stage in ipairs(Entities.Stages:Keys()) do
+        local kind=Entities.Stages:Event(stage)
         if kind then
             local ok,valid=pcall(d.PrepareSound,d,{event=kind,questID=id})
             if ok and valid then result=true;break end

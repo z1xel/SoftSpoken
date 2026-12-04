@@ -1,4 +1,5 @@
 setfenv(1, VoiceOver)
+local Stages=assert(_G.SSCQuestEntities).Stages
 
 local CURRENT_MODULE_VERSION = 1
 
@@ -766,7 +767,7 @@ end
 ---@return number questID
 function DataModules:GetQuestID(questStage, title, npcName, text)
     -- A missing or still-loading quest page has no safe quest ID to resolve.
-    if type(questStage) ~= "string" or type(title) ~= "string" or title == "" then
+    if not Stages:Get(questStage) or type(title) ~= "string" or title == "" then
         return nil
     end
     -- NPC identity and dialogue text may be absent during 1.12 frame transitions.
@@ -876,9 +877,6 @@ end
 ---@type table<SoundEvent, fun(soundData: SoundData): string|nil>
 local getFileNameForEvent =
 {
-    [Enums.SoundEvent.QuestAccept]   = function(soundData) return format("%d-%s", soundData.questID, "accept") end,
-    [Enums.SoundEvent.QuestProgress] = function(soundData) return format("%d-%s", soundData.questID, "progress") end,
-    [Enums.SoundEvent.QuestComplete] = function(soundData) return format("%d-%s", soundData.questID, "complete") end,
     [Enums.SoundEvent.QuestGreeting] = function(soundData) return DataModules:GetNPCGossipTextHash(soundData) end,
     [Enums.SoundEvent.Gossip]        = function(soundData) return DataModules:GetNPCGossipTextHash(soundData) end,
 }
@@ -993,7 +991,13 @@ function DataModules:PrepareSound(soundData)
         return false, "Mock Missing Voice Over is on (Spoken > Developer)"
     end
 
-    soundData.fileName = getFileNameForEvent[soundData.event](soundData)
+    local stage=Stages:ForEvent(soundData.event)
+    if stage then
+        local ref=Stages:Reference(soundData.questID,stage.key)
+        soundData.fileName=ref and ref.audioKey
+    else
+        soundData.fileName = getFileNameForEvent[soundData.event](soundData)
+    end
 
     if soundData.fileName == nil then
         return false, "no file name for it (no quest ID, or a greeting no pack's text matches)"

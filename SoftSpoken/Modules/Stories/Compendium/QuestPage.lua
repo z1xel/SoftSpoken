@@ -6,9 +6,8 @@ local QuestPage=SSCQuestPage
 local QuestDialogue=VoiceOver.QuestDialogue
 local QuestState=SSCQuestState
 local QuestCatalog=SSCQuestCatalog
-local EVENTS={accept=1,progress=2,complete=3}
-local MOMENTS={"accept","progress","complete"}
-local NAMES={accept="Description",progress="Progress",complete="Completion"}
+local Stages=assert(SSCQuestEntities).Stages
+local MOMENTS=Stages:Keys()
 -- Use the same parchment ink as the shared Places reader.
 local COLOR={0,0,0}
 local ALT={.53,.24,.10}
@@ -46,7 +45,7 @@ local function SoundData(id,stage)
     if npc and kind and e and e.CanHaveID and e:CanHaveID(kind) then
         guid=v.Utils and API(v.Utils.MakeGUID,v.Utils,kind,npc)
     end
-    return {event=EVENTS[stage],questID=id,title=title,name=name,
+    return {event=Stages:Event(stage),questID=id,title=title,name=name,
         unitGUID=guid,unitIsObjectOrItem=npc and kind and e and not e:IsCreature(kind) or false,
         text=QuestDialogue:Text(id,stage),origin="Azeroth's Compendium"}
 end
@@ -62,8 +61,8 @@ local function Clips(id,stage)
     if not v or not v.StoriesNarrator or not v.StoriesNarrator.Queued then return out end
     local entries=v.StoriesNarrator:Queued()
     for _,clip in ipairs(entries or {}) do
-        if clip.questID==id and (clip.event==1 or clip.event==2 or clip.event==3)
-           and (not stage or clip.event==EVENTS[stage]) then
+        if clip.questID==id and Stages:ForEvent(clip.event)
+           and (not stage or clip.event==Stages:Event(stage)) then
             table.insert(out,clip)
         end
     end
@@ -427,7 +426,7 @@ local function NewPart(parent,stage)
     f.stage=stage
     -- P:Layout supplies the actual size after the stage's dialogue is set.
     local title=Font(f,"QuestTitleFont")
-    title:SetText(NAMES[stage]); title:SetTextColor(ALT[1],ALT[2],ALT[3],1)
+    title:SetText(Stages:Get(stage).label); title:SetTextColor(ALT[1],ALT[2],ALT[3],1)
     title:SetPoint("TOPLEFT",f,"TOPLEFT",0,-2)
     f.title=title
     local face=Portrait(f)
