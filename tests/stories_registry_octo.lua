@@ -81,6 +81,21 @@ for id,entry in pairs(quests) do
     for i,a in ipairs(assignments) do
         eq(a.locationID,places[i].locationID,"assignment/projection identity "..id)
         eq(a.status,"resolved","source status "..id)
+        local location=assert(a.location,"missing canonical description "..id)
+        local entity=assert(r:Get(a.locationID))
+        eq(location.id,a.locationID)
+        eq(location.name,r:GetName(a.locationID,"enUS"))
+        eq(location.kind,entity.kind)
+        eq(location.instanceType,(entity.kind=="raid" or entity.kind=="dungeon") and entity.kind or nil)
+        eq(location.iconType,(entity.kind=="arena" or entity.kind=="battleground") and "pvp" or nil)
+        local continents=r:GetContinents(a.locationID)
+        eq(table.getn(location.continents),table.getn(continents))
+        for j,continent in ipairs(continents) do eq(location.continents[j],continent) end
+        eq(places[i].location.kind,entity.kind)
+        if a.contextLocationID then
+            eq(a.contextLocation.id,a.contextLocationID)
+            eq(a.contextLocation.kind,r:Get(a.contextLocationID).kind)
+        else eq(a.contextLocation,nil) end
         local src=a.source
         local namespaces={zones={"upstreamUiMap","spoken_classic"},
             dungeon={"instanceMap","vanilla_instance_catalog"},
@@ -145,7 +160,9 @@ eq(nodes["turtle-area:2037"].kind,"zone")
 eq(nodes["turtle-area:2037"].idSet[80370],true)
 eq(nodes["turtle-area:5130"].locationID,"winter_veil_vale")
 eq(nodes["turtle-area:5130"].kind,"zone")
-eq(nodes["turtle-area:5130"].instanceType,"seasonal")
+eq(nodes["turtle-area:5130"].instanceType,nil)
+eq(nodes["turtle-area:5130"].legacySeasonal,true)
+eq(nodes["turtle-area:5130"].entityKind,"zone")
 eq(nodes["turtle-area:5130"].idSet[40743],true)
 eq(r:Get("quelthalas").kind,"zone")
 eq(r:Get("winter_veil_vale").kind,"zone")
@@ -164,6 +181,11 @@ eq(assignment.contextLocationID,"searing_gorge")
 eq(assignment.context.field,"zones")
 eq(assignment.context.value,1427)
 eq(assignment.status,"resolved")
+eq(assignment.location.kind,"raid")
+eq(assignment.location.instanceType,"raid")
+eq(table.getn(assignment.location.continents),0,"raid access does not imply containment")
+eq(assignment.contextLocation.kind,"zone")
+eq(assignment.contextLocation.continents[1],"eastern_kingdoms")
 local attunement=C:GetGeography(7487)[1]
 eq(attunement.kind,"dungeon")
 eq(attunement.locationID,"molten_core")
@@ -177,6 +199,34 @@ eq(nodes["dungeon:1421:33"].locationID,"shadowfang_keep")
 eq(nodes["dungeon:1446:209"].locationID,"zulfarrak")
 eq(r:ByAreaID(209),"shadowfang_keep")
 eq(r:ByInstanceMapID(209),"zulfarrak")
+-- Every resolved presentation node gets its classification from the entity,
+-- not from its old numeric category type or source metadata.
+for key,node in pairs(nodes) do
+    if node.locationID then
+        local entity=assert(r:Get(node.locationID))
+        eq(node.entityKind,entity.kind,key.." entity kind")
+        eq(node.label,r:GetName(node.locationID,"enUS"),key.." name")
+        eq(node.instanceType,(entity.kind=="raid" or entity.kind=="dungeon") and entity.kind or nil,key.." instance")
+        eq(node.iconType,(entity.kind=="arena" or entity.kind=="battleground") and "pvp" or nil,key.." PvP")
+    end
+end
+-- Poison redundant legacy classifications and names: a ready registry wins.
+local meta=SSCTurtleAreaMeta[5098]
+local savedName,savedType=meta.name,meta.instanceType
+meta.name="WRONG LEGACY NAME";meta.instanceType="raid"
+local savedMap,savedDungeon,savedInstance=SSCQuestState.MapName,SpokenCompendium.DungeonName,SpokenCompendium.InstanceType
+local function noFallback() error("legacy fallback invoked for resolved location") end
+SSCQuestState.MapName=noFallback
+SpokenCompendium.DungeonName=noFallback
+SpokenCompendium.InstanceType=noFallback
+local authoritative=Index(C:BuildTree())
+eq(authoritative["turtle-area:5098"].label,r:GetName("hateforge_quarry","enUS"))
+eq(authoritative["turtle-area:5098"].instanceType,"dungeon")
+eq(C:GeographyLabel(7487),r:GetName("molten_core","enUS"))
+SSCQuestState.MapName=savedMap
+SpokenCompendium.DungeonName=savedDungeon
+SpokenCompendium.InstanceType=savedInstance
+meta.name=savedName;meta.instanceType=savedType
 eq(nodes["unknown"].idSet[unknown],true)
 eq(journal.completed[unknown],true)
 eq(count(journal.seen),0);eq(count(journal.titles),0)
@@ -194,7 +244,7 @@ eq(C:GetGeography(unknown+3)[1].locationID,nil)
 eq(table.getn(C:GetGeography(unknown+4)),1)
 eq(table.getn(C:GetGeography(unknown+5)),2)
 local held=C:GetLocationAssignments(unknown+1)[1]
-eq(held.status,"unknown");eq(held.locationID,nil)
+eq(held.status,"unknown");eq(held.locationID,nil);eq(held.location,nil)
 eq(held.source.scope,"tortoise_snapshot");eq(held.source.value,87)
 eq(table.getn(C:GetLocationAssignments(unknown+2)),0)
 local heldMap=C:GetLocationAssignments(unknown+3)[1]
@@ -207,12 +257,14 @@ eq(table.getn(C:GetLocationAssignments(unknown+5)),2)
 -- No native fallback, no persistence, no stale result after registry changes.
 SpokenEnv.Locations=nil
 local unavailable=C:GetLocationAssignments(7487)[1]
-eq(unavailable.status,"unavailable");eq(unavailable.locationID,nil)
+eq(unavailable.status,"unavailable");eq(unavailable.locationID,nil);eq(unavailable.location,nil)
 eq(unavailable.context.status,"unavailable")
 SpokenEnv.Locations=r
 eq(C:GetLocationAssignments(7487)[1].status,"resolved")
 local fresh=C:GetLocationAssignments(7487)
 fresh[1].source.value=0
+fresh[1].location.name="changed"
+eq(C:GetLocationAssignments(7487)[1].location.name,r:GetName("molten_core","enUS"))
 eq(C:GetLocationAssignments(7487)[1].source.value,2717)
 eq(quests[7487].turtleArea,2717)
 local updated=C:BuildTree()

@@ -22,7 +22,7 @@ local raceIDs={Human=1,Orc=2,Dwarf=3,NightElf=4,Scourge=5,Undead=5,
     Tauren=6,Gnome=7,Troll=8}
 local classIDs={WARRIOR=1,PALADIN=2,HUNTER=3,ROGUE=4,PRIEST=5,
     SHAMAN=7,MAGE=8,WARLOCK=9,DRUID=11}
--- Use stable map/AreaTable IDs, never name matching, to mark PvP categories.
+-- Legacy compatibility only when the shared registry is not ready.
 local pvpZones={ [1459]=true,[1460]=true,[1461]=true } -- AV, WSG, AB
 local pvpAreas={ [4014]=true,[5023]=true } -- Blood Ring arena, Sunnyglade Valley battleground
 -- Upstream's arithmetic race/class-mask check (avoids 32-bit bitwise truncation).
@@ -205,12 +205,24 @@ end
 local function AreaLocation(r,value)
     return ResolveReference(r,"turtleArea",value).locationID
 end
-local function Label(r,id,fallback)
-    return (id and r and r:GetName(id,Locale())) or fallback
+-- One description of an entity, regardless of its imported source.
+-- A ready registry is authoritative, including unknown classifications.
+-- Cache only inside a tree build; public assignment results stay fresh.
+local function DescribeLocation(r,id,cache)
+    if not r or not id then return nil end
+    if cache and cache[id] then return cache[id] end
+    local entity=r:Get(id)
+    if not entity then return nil end
+    local kind=entity.kind
+    local description={id=id,name=r:GetName(id,Locale()),kind=kind,
+        continents=r:GetContinents(id)}
+    if kind=="dungeon" or kind=="raid" then description.instanceType=kind end
+    if kind=="arena" or kind=="battleground" then description.iconType="pvp" end
+    if cache then cache[id]=description end
+    return description
 end
-local function Kind(r,id)
-    local e=id and r and r:Get(id)
-    return e and e.kind
+local function LocationName(r,id)
+    return id and r and r:GetName(id,Locale())
 end
 local function ContentValues(r,id,namespace,scope)
     local result={}
@@ -231,25 +243,25 @@ end
 local function UpstreamMap(r,id)
     return UniqueValue(r,id,"upstreamUiMap","spoken_classic")
 end
-local function Continent(r,id)
-    if not r or not id then return nil end
-    if id=="kalimdor" then return 1414 end
-    if id=="eastern_kingdoms" then return 1415 end
-    for _,parent in ipairs(r:GetAncestors(id)) do
-        if parent=="kalimdor" then return 1414 end
-        if parent=="eastern_kingdoms" then return 1415 end
+local function Continent(r,id,cache)
+    local location=DescribeLocation(r,id,cache)
+    -- Do not pick a continent from ambiguous or absent physical ancestry.
+    -- Translate only at the existing numeric tree's compatibility boundary.
+    if location and table.getn(location.continents)==1 then
+        return UpstreamMap(r,location.continents[1])
     end
-    -- Associations alone are not containment. For cross-boundary places
-    -- the reviewed source filing below remains the presentation context.
 end
-local function IsPvP(r,id)
-    local kind=Kind(r,id)
-    return kind=="battleground" or kind=="arena"
-end
-local function InstanceKind(r,id,fallback)
-    local kind=Kind(r,id)
-    if kind=="raid" or kind=="dungeon" then return kind end
-    return fallback
+local function ApplyClassification(node,r,location,legacyInstance,legacyPvP)
+    if location then
+        node.entityKind=location.kind
+        node.instanceType=location.instanceType
+        node.iconType=location.iconType
+    elseif not r then
+        if legacyInstance=="dungeon" or legacyInstance=="raid" then
+            node.instanceType=legacyInstance
+        end
+        if legacyPvP then node.iconType="pvp" end
+    end
 end
 local function Zone(r,value)
     local id=MapLocation(r,value)
@@ -265,7 +277,7 @@ local function ReferenceKey(ref)
     if not ref then return "" end
     return ref.locationID or (ref.namespace..":"..ref.scope..":"..tostring(ref.value))
 end
-local function ResolveAssignments(entry,r,areaMeta)
+local function ResolveAssignments(entry,r,areaMeta,cache)
     local result,byKey={},{}
     if not entry then return result end
     local function Add(source,context)
@@ -278,7 +290,9 @@ local function ResolveAssignments(entry,r,areaMeta)
         end
         local item={locationID=source.locationID,status=source.status,
             contextLocationID=context and context.locationID,
-            source=source,context=context,provenance={evidence}}
+            source=source,context=context,provenance={evidence},
+            location=DescribeLocation(r,source.locationID,cache),
+            contextLocation=DescribeLocation(r,context and context.locationID,cache)}
         byKey[key]=item
         table.insert(result,item)
     end
@@ -338,12 +352,19 @@ local function ProjectAssignment(item,r,areaMeta)
     local presentation=areaMeta[representative] or meta
     return {kind="area",locationID=id,areaID=representative,
         sourceAreaID=aid,sourceScope="tortoise_snapshot",meta=presentation,
-        instanceType=InstanceKind(r,id,presentation and presentation.instanceType)}
+        legacySeasonal=presentation and presentation.instanceType=="seasonal" or nil,
+        instanceType=not r and presentation and
+            (presentation.instanceType=="raid" or presentation.instanceType=="dungeon") and
+            presentation.instanceType or nil}
 end
-local function Geography(entry,r,areaMeta)
+local function Geography(entry,r,areaMeta,cache)
     local result={}
-    for _,item in ipairs(ResolveAssignments(entry,r,areaMeta)) do
-        table.insert(result,ProjectAssignment(item,r,areaMeta))
+    for _,item in ipairs(ResolveAssignments(entry,r,areaMeta,cache)) do
+        local projected=ProjectAssignment(item,r,areaMeta)
+        projected.location=item.location
+        projected.contextLocation=item.contextLocation
+        if item.location then projected.instanceType=item.location.instanceType end
+        table.insert(result,projected)
     end
     return result
 end
@@ -365,13 +386,13 @@ function QuestCatalog:GeographyLabel(questID)
     for _,p in ipairs(places) do
         local name
         if p.sourceAreaID and p.kind=="dungeon" then
-            name=Label(r,p.locationID,SpokenCompendium.DungeonName(p.dungeonID))
+            name=LocationName(r,p.locationID) or SpokenCompendium.DungeonName(p.dungeonID)
         elseif p.kind=="area" then
-            name=Label(r,p.locationID,(p.meta and p.meta.name) or ("Turtle Area "..p.sourceAreaID))
+            name=LocationName(r,p.locationID) or (p.meta and p.meta.name) or ("Turtle Area "..p.sourceAreaID)
         elseif p.zoneID then
             -- Preserve the source quest's existing entrance-zone subtitle.
-            name=Label(r,p.contextLocationID or p.locationID and p.kind=="zone" and p.locationID,
-                       QuestState:MapName(p.zoneID))
+            name=LocationName(r,p.contextLocationID or p.locationID and p.kind=="zone" and p.locationID)
+                or QuestState:MapName(p.zoneID)
         end
         if name and not seen[name] then seen[name]=true;table.insert(names,name) end
     end
@@ -385,10 +406,11 @@ function QuestCatalog:BuildTree()
     local areaMeta=_G.SSCTurtleAreaMeta or {}
     local r=Registry()
     local areaInfo,zoneInfo,dungeonInfo={},{},{}
+    local descriptions={}
     for id,entry in pairs(Raw().quests) do
         if Allowed(entry) then
             all[id]=true
-            local places=Geography(entry,r,areaMeta)
+            local places=Geography(entry,r,areaMeta,descriptions)
             if table.getn(places)>0 then
                 for _,place in ipairs(places) do
                     if place.kind=="zone" then
@@ -421,10 +443,15 @@ function QuestCatalog:BuildTree()
         end
     end
     local root=Node("root","Quests","root")
-    local continents={ [1414]=Attach(root,Node("continent:1414","Kalimdor","continent")),
-                       [1415]=Attach(root,Node("continent:1415","Eastern Kingdoms","continent")) }
-    continents[1414].locationID=MapLocation(r,1414)
-    continents[1415].locationID=MapLocation(r,1415)
+    local continents={}
+    for _,mapID in ipairs({1414,1415}) do
+        local id=MapLocation(r,mapID)
+        local fallback=mapID==1414 and "Kalimdor" or "Eastern Kingdoms"
+        local node=Attach(root,Node("continent:"..mapID,LocationName(r,id) or fallback,"continent"))
+        node.locationID=id
+        ApplyClassification(node,r,DescribeLocation(r,id,descriptions))
+        continents[mapID]=node
+    end
     local loose=Attach(root,Node("zones:other","Other Lands","section"))
     local cityIn=SpokenCompendium and SpokenCompendium.CITY_IN or {}
     local zoneNodes={}
@@ -441,22 +468,27 @@ function QuestCatalog:BuildTree()
             zoneInfo[parent.mapID]=parent.locationID
         end
     end
-    local function ZoneName(value) return Label(r,zoneInfo[value] or MapLocation(r,value),QuestState:MapName(value)) end
-    local function DungeonName(value) return Label(r,dungeonInfo[value] or InstanceLocation(r,value),SpokenCompendium.DungeonName(value)) end
+    local function ZoneName(value)
+        return LocationName(r,zoneInfo[value] or MapLocation(r,value)) or QuestState:MapName(value)
+    end
+    local function DungeonName(value)
+        return LocationName(r,dungeonInfo[value] or InstanceLocation(r,value)) or SpokenCompendium.DungeonName(value)
+    end
     local zoneIDs=SortedKeys(usedZones,ZoneName)
     for _,zone in ipairs(zoneIDs) do
         local zoneNode=Node("zone:"..zone,ZoneName(zone),"zone")
         zoneNodes[zone]=zoneNode
         zoneNode.mapID=zone
         zoneNode.locationID=zoneInfo[zone] or MapLocation(r,zone)
-        if IsPvP(r,zoneNode.locationID) or (not r and pvpZones[zone]) then zoneNode.iconType="pvp" end
+        ApplyClassification(zoneNode,r,DescribeLocation(r,zoneNode.locationID,descriptions),nil,pvpZones[zone])
         local byDungeon=nativeAreaDungeons[zone] or {}
         for _,dungeon in ipairs(SortedKeys(byDungeon,DungeonName)) do
             local dungeonNode=Attach(zoneNode,Node("dungeon:"..zone..":"..dungeon,DungeonName(dungeon),"dungeon"))
             dungeonNode.locationID=dungeonInfo[dungeon] or InstanceLocation(r,dungeon)
             dungeonNode.contextLocationID=zoneNode.locationID
             dungeonNode.dungeonMapID=dungeon
-            dungeonNode.instanceType=InstanceKind(r,dungeonNode.locationID,SpokenCompendium.InstanceType(dungeon))
+            local legacyInstance=not r and SpokenCompendium.InstanceType(dungeon)
+            ApplyClassification(dungeonNode,r,DescribeLocation(r,dungeonNode.locationID,descriptions),legacyInstance)
             MakeLeaves(dungeonNode,byDungeon[dungeon])
         end
         MakeLeaves(zoneNode,zones[zone] or {})
@@ -465,7 +497,7 @@ function QuestCatalog:BuildTree()
     -- A city whose surrounding zone is absent remains on its continent.
     for _,zone in ipairs(zoneIDs) do
         local parentZone=cityIn[zone] or zone
-        local cont=Continent(r,MapLocation(r,parentZone))
+        local cont=Continent(r,MapLocation(r,parentZone),descriptions)
         if not r then cont=SpokenCompendium and SpokenCompendium.ContinentOf and SpokenCompendium.ContinentOf(parentZone) end
         local parent=(cityIn[zone] and zoneNodes[cityIn[zone]]) or continents[cont] or loose
         Attach(parent,zoneNodes[zone])
@@ -476,7 +508,7 @@ function QuestCatalog:BuildTree()
     local areaNodes,areaByLocation={},{}
     local function AreaName(aid)
         local info=areaInfo[aid]
-        return Label(r,info.locationID,(info.meta and info.meta.name) or ("Turtle Area "..aid))
+        return LocationName(r,info.locationID) or (info.meta and info.meta.name) or ("Turtle Area "..aid)
     end
     local areaIDs=SortedKeys(turtleAreas,AreaName)
     for _,areaID in ipairs(areaIDs) do
@@ -485,10 +517,10 @@ function QuestCatalog:BuildTree()
         local areaNode=Node("turtle-area:"..areaID,AreaName(areaID),instance and "dungeon" or "zone")
         areaNode.areaID=areaID
         areaNode.locationID=info.locationID
-        areaNode.instanceType=info.instanceType
-        -- Sunnyglade's registry kind is not yet classified; retain the
-        -- explicitly reviewed source presentation badge, not a new identity.
-        if IsPvP(r,info.locationID) or pvpAreas[areaID] then areaNode.iconType="pvp" end
+        ApplyClassification(areaNode,r,info.location,info.instanceType,pvpAreas[areaID])
+        -- Preserve the source event filing separately until E6. A seasonal
+        -- zone is not an instance type.
+        areaNode.legacySeasonal=info.legacySeasonal
         MakeLeaves(areaNode,turtleAreas[areaID])
         areaNodes[areaID]=areaNode
         if info.locationID then areaByLocation[info.locationID]=areaNode end
@@ -504,7 +536,9 @@ function QuestCatalog:BuildTree()
         if not parent and meta and meta.parentZone then
             parent=zoneNodes[Zone(r,meta.parentZone).mapID]
         end
-        local cont=Continent(r,info.locationID) or (meta and meta.continent)
+        -- Source continent is a legacy filing hint, never a claim of
+        -- physical ancestry. S4 replaces the presentation hierarchy.
+        local cont=Continent(r,info.locationID,descriptions) or (meta and meta.continent)
         parent=parent or continents[cont] or loose
         Attach(parent,areaNodes[areaID])
     end
