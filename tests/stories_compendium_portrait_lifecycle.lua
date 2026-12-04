@@ -185,6 +185,7 @@ end
 dofile("SoftSpoken/Modules/Stories/Data/TurtleQuestText.lua")
 -- Match the actual addon.xml load order after dialogue extraction.
 SpokenEnv={Persistence={character={Stories={journal={dialogue={}}}}}}
+dofile("SoftSpoken/Modules/Stories/QuestEntities.lua")
 dofile("SoftSpoken/Modules/Stories/QuestDialogue.lua")
 dofile("SoftSpoken/Modules/Stories/Compendium/QuestPage.lua")
 -- A Turtle overlay is additive and resolved separately for each quest stage.

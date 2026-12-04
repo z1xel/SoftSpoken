@@ -66,6 +66,7 @@ function LoadAddOn(name)
     end
     return true
 end
+dofile("SoftSpoken/Modules/Stories/QuestEntities.lua")
 dofile("SoftSpoken/Modules/Stories/DataModules.lua")
 data=VoiceOver.DataModules
 install("SpokenQuestsAudioShared","success")

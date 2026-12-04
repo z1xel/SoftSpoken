@@ -54,6 +54,7 @@ VoiceOver = setmetatable({
         GetIDFromGUID=function(_,guid) return guid=="object" and 99 or 44 end,
     },
 }, {__index=_G})
+dofile("SoftSpoken/Modules/Stories/QuestEntities.lua")
 dofile("SoftSpoken/Modules/Stories/ReportButton.lua")
 local report=VoiceOver.ReportButton
 report:Initialize()

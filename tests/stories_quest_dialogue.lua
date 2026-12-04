@@ -52,6 +52,7 @@ VoiceOver = {
         return state.fallback
     end },
 }
+dofile("SoftSpoken/Modules/Stories/QuestEntities.lua")
 dofile("SoftSpoken/Modules/Stories/QuestDialogue.lua")
 local dialogue=assert(VoiceOver.QuestDialogue,"dialogue service registered")
 eq(frame.events.QUEST_DETAIL,true,"acceptance capture registered")

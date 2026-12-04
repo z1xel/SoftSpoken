@@ -62,6 +62,7 @@ end
 function IsAddOnLoadOnDemand() return true end
 function UnitSex() return 0 end
 
+dofile("SoftSpoken/Modules/Stories/QuestEntities.lua")
 dofile("SoftSpoken/Modules/Stories/DataModules.lua")
 local modules = VoiceOver.DataModules
 local function reset()

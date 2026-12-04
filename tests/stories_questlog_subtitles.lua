@@ -46,6 +46,7 @@ VoiceOver = setmetatable({
         end,
     },
 }, {__index = _G})
+dofile("SoftSpoken/Modules/Stories/QuestEntities.lua")
 dofile("SoftSpoken/Modules/Stories/NarrationSource.lua")
 local player = VoiceOver.StoriesNarrator
 player.source = {PlayNow=function(self,clip) table.insert(played,clip); return true end}
