@@ -52,6 +52,11 @@ local function EnsureCatalog()
     if not tree or treeRevision~=QuestState.revision or treeRegistry~=registry or
        treeCorpus~=raw.quests or treeLocale~=locale or treeCharacter~=character then
         local before=QuestState.revision
+        -- Corpus replacement can retain a removed quest as journal-only
+        -- history. Do not keep a detail selection from the old corpus.
+        if treeCorpus and treeCorpus~=raw.quests then
+            selectedQuestID=nil;chainView=nil
+        end
         tree=QuestCatalog:BuildTree()
         QuestState:SeedActive(tree.idSet)
         -- Rebuild only if seeding actually changed the journal.
