@@ -2,6 +2,47 @@
 -- The shipped corpus remains the source of truth; entities are transient views.
 SSCQuestEntities = {}
 local Entities=SSCQuestEntities
+
+-- Q3: stable quest-stage components. Numeric events retain the public
+-- SoundEvent wire contract; gossip and follow-ups are not quest stages.
+local stages={
+    {key="accept",event=1,dialogEvent="QUEST_DETAIL",textGetter="GetQuestText",label="Description",bullet="quest-accept"},
+    {key="progress",event=2,dialogEvent="QUEST_PROGRESS",textGetter="GetProgressText",label="Progress",bullet="quest-progress"},
+    {key="complete",event=3,dialogEvent="QUEST_COMPLETE",textGetter="GetRewardText",label="Completion",bullet="quest-complete"},
+}
+local byKey,byEvent,byDialog={},{},{}
+for _,stage in ipairs(stages) do
+    byKey[stage.key]=stage;byEvent[stage.event]=stage;byDialog[stage.dialogEvent]=stage
+end
+local Stages={}
+Entities.Stages=Stages
+local function CopyStage(spec)
+    if not spec then return nil end
+    local result={}
+    for k,v in pairs(spec) do result[k]=v end
+    return result
+end
+function Stages:Get(key) return CopyStage(byKey[key]) end
+function Stages:ForEvent(event) return CopyStage(byEvent[event]) end
+function Stages:ForDialogEvent(event) return CopyStage(byDialog[event]) end
+function Stages:Keys()
+    local result={}
+    for _,stage in ipairs(stages) do table.insert(result,stage.key) end
+    return result
+end
+function Stages:Event(key)
+    local stage=byKey[key]
+    return stage and stage.event
+end
+function Stages:Reference(id,key)
+    local spec=byKey[key]
+    id=tonumber(id)
+    if not spec or not id or id<=0 or id~=math.floor(id) then return nil end
+    return {questID=id,stage=spec.key,event=spec.event,
+        audioKey=string.format("%d-%s",id,spec.key),
+        reportTarget=string.format("quest/%d/%s",id,spec.key)}
+end
+
 local empty={}
 local function Corpus()
     local raw=_G.SpokenQuestsCompendium
@@ -119,7 +160,7 @@ local function RoleCandidates(relationships,role,faction)
     return single and {single} or {},hasRole
 end
 function Entities:GetSpeakerCandidates(id,stage,faction)
-    if stage~="accept" and stage~="progress" and stage~="complete" then return {} end
+    if not Stages:Get(stage) then return {} end
     local relationships=self:GetParticipants(id)
     if stage~="accept" then
         local enders=RoleCandidates(relationships,"ender",faction)
@@ -127,6 +168,14 @@ function Entities:GetSpeakerCandidates(id,stage,faction)
     end
     local starters=RoleCandidates(relationships,"starter",faction)
     return starters,stage=="accept" and "starter" or "starterFallback"
+end
+-- Uncatalogued live quests may still have valid stage/audio references.
+function Entities:GetStage(id,stage,faction)
+    local result=Stages:Reference(id,stage)
+    if not result then return nil end
+    result.catalogued=self:Exists(result.questID)
+    result.participants,result.participantRole=self:GetSpeakerCandidates(result.questID,stage,faction)
+    return result
 end
 local function Normalize(id,raw)
     if not raw then return nil end

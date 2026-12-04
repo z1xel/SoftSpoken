@@ -5,6 +5,8 @@ setfenv(1, VoiceOver)
 -- This file does no rendering or network queries and does not depend on Compendium UI.
 SpeakerResolver = {}
 local SpeakerResolver = SpeakerResolver
+local Entities=assert(_G.SSCQuestEntities,"QuestEntities must load before SpeakerResolver")
+local Stages=Entities.Stages
 
 local function PositiveID(value)
     local id = tonumber(value)
@@ -34,16 +36,12 @@ local function GUIDKind(guid)
 end
 
 function SpeakerResolver:StageForEvent(event)
-    local events = Enums and Enums.SoundEvent
-    if not events then return nil end
-    if event == events.QuestAccept then return "accept" end
-    if event == events.QuestProgress then return "progress" end
-    if event == events.QuestComplete then return "complete" end
+    local spec=Stages:ForEvent(event)
+    return spec and spec.key
 end
 
 -- Translate the language-independent participant kinds only at the GUID
 -- boundary. The quest provider owns all imported participant fields.
-local Entities=assert(_G.SSCQuestEntities,"QuestEntities must load before SpeakerResolver")
 local function ToGUID(kind)
     local types=Enums.GUID
     if kind=="creature" then return types.Creature end
@@ -58,7 +56,8 @@ local function FromGUID(kind)
     if kind==types.Item then return "item" end
 end
 local function Candidates(id,stage)
-    return Entities:GetSpeakerCandidates(id,stage,SafeCall(UnitFactionGroup,"player"))
+    local result=Entities:GetStage(id,stage,SafeCall(UnitFactionGroup,"player"))
+    return result and result.participants or {}
 end
 -- The canonical candidate list is fully typed. Keep the legacy public
 -- MultipleSpeakers return shape at this boundary for existing UI callers.
@@ -77,7 +76,7 @@ end
 
 function SpeakerResolver:ForQuest(questID, stage)
     local id=PositiveID(questID)
-    if not id or (stage~="accept" and stage~="progress" and stage~="complete") then return nil end
+    if not id or not Stages:Get(stage) then return nil end
     local candidates=Candidates(id,stage)
     if table.getn(candidates)>1 then return nil end
     local participant=candidates[1]
