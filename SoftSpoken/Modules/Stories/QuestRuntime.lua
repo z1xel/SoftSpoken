@@ -59,7 +59,8 @@ local lastQuestEvent
 
 -- Defined with the handlers below, and asked by functions above them.
 local ResolveQuestID, NoteGossipPage
-local Stages=assert(_G.SSCQuestEntities).Stages
+local Entities=assert(_G.SSCQuestEntities)
+local Stages=Entities.Stages
 
 -- Each quest event's line: the sound it is keyed by, the data module's name for the
 -- interaction, and the global its text is read from.
@@ -962,9 +963,7 @@ function StoriesAddon:QUEST_DETAIL(_, manual)
         return
     end
 
-    if StoriesAddon.character.RecentQuestTitleToID and questID ~= 0 then
-        StoriesAddon.character.RecentQuestTitleToID[questTitle] = questID
-    end
+    Entities:RememberTitleID(StoriesAddon.character,questTitle,questID)
 
     local type = guid and Utils:GetGUIDType(guid)
     if type == Enums.GUID.Item then
@@ -1003,9 +1002,7 @@ function StoriesAddon:QUEST_PROGRESS(_, manual)
         return
     end
 
-    if StoriesAddon.character.RecentQuestTitleToID then
-        StoriesAddon.character.RecentQuestTitleToID[questTitle] = questID
-    end
+    Entities:RememberTitleID(StoriesAddon.character,questTitle,questID)
 
     ---@type SoundData
     local soundData = {
@@ -1032,9 +1029,7 @@ function StoriesAddon:QUEST_COMPLETE(_, manual)
         return
     end
 
-    if StoriesAddon.character.RecentQuestTitleToID and questID ~= 0 then
-        StoriesAddon.character.RecentQuestTitleToID[questTitle] = questID
-    end
+    Entities:RememberTitleID(StoriesAddon.character,questTitle,questID)
 
     -- print("QUEST_COMPLETE", questID, questTitle);
     ---@type SoundData

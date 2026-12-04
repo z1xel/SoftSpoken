@@ -92,15 +92,16 @@ function SpeakerResolver:ForQuest(questID, stage)
     if kind and speaker then return kind, speaker end
 end
 
-function SpeakerResolver:Name(kind, id, fallback)
+function SpeakerResolver:Name(kind, id, fallback, locale)
     local data = DataModules
-    local name = kind and id and data and SafeCall(data.GetObjectName, data, kind, id)
-    if type(name) == "string" and name ~= "" then return name end
+    local name,language
+    if kind and id and data then name,language=SafeCall(data.GetObjectName,data,kind,id,locale) end
+    if type(name)=="string" and name~="" then return name,language end
     -- A source-backed name may fill gaps in installed voice pack metadata.
     -- Pack-provided names always take precedence for NPCs, objects and items.
     local participant=Entities:GetParticipant(FromGUID(kind),id)
     if participant and participant.baseName and participant.baseName~="" then
-        return participant.baseName
+        return participant.baseName,participant.baseLocale
     end
     return fallback
 end

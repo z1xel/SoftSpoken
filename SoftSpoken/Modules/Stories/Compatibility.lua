@@ -131,7 +131,7 @@ function GetQuestLogTitle(questIndex)
         questID=DataModules:GetQuestID("accept",title,"","")
     end
     if not questID and StoriesAddon.character then
-        questID=StoriesAddon.character.RecentQuestTitleToID[title]
+        questID=_G.SSCQuestEntities:FindRecentTitleID(StoriesAddon.character,title)
     end
     if not questID then
         questID=dummyQuestIDMap[title]

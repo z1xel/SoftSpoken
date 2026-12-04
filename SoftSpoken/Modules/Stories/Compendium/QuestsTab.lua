@@ -45,7 +45,7 @@ local function EnsureCatalog()
     end
     QuestsTab.loadError=nil
     local registry=Entities:Registry()
-    local locale=GetLocale and GetLocale() or "enUS"
+    local locale=Entities:ClientLocale()
     local _,raceToken,raceID=UnitRace("player")
     local _,classToken,classID=UnitClass("player")
     local character=tostring(raceID or raceToken)..":"..tostring(classID or classToken)

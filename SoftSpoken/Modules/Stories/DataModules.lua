@@ -1,5 +1,6 @@
 setfenv(1, VoiceOver)
-local Stages=assert(_G.SSCQuestEntities).Stages
+local Entities=assert(_G.SSCQuestEntities)
+local Stages=Entities.Stages
 
 local CURRENT_MODULE_VERSION = 1
 
@@ -610,9 +611,9 @@ end
 local function TextLookup(module, name)
     local localized = module.ClientLocaleLookups and module.ClientLocaleLookups[name]
     if localized then
-        return localized, Language:GetClientLanguage()
+        return localized, Entities:ClientLocale()
     end
-    return module[name], module.LookupLocale or module.METADATA.Language
+    return module[name], Entities:NormalizeLocale(module.LookupLocale or (module.METADATA and module.METADATA.Language))
 end
 
 --- A table of `prefix`ByNPCID or `prefix`ByObjectID for the giver a GUID names, and its id.
@@ -779,9 +780,10 @@ function DataModules:GetQuestID(questStage, title, npcName, text)
         " " .. replaceDoubleQuotes(getLastNWords(text, 15))
     local text_entries = {}
 
+    local client=Entities:ClientLocale()
     for _, module in self:GetModules() do
-        local data = module.QuestIDLookup
-        if data then
+        local data,locale = TextLookup(module,"QuestIDLookup")
+        if data and locale==client then
             local titleLookup = data[questStage] and data[questStage][cleanedTitle]
             if titleLookup then
                 if type(titleLookup) == "number" then
@@ -842,7 +844,7 @@ end
 ---@param type GUID `Enums.GUID` type of the desired object
 ---@param id number ID of the desired object
 ---@return string|nil name
-function DataModules:GetObjectName(type, id)
+function DataModules:GetObjectName(type, id, locale)
     local table, kind
     if Enums.GUID:IsCreature(type) then
         table, kind = "NPCNameLookupByNPCID", "creature"
@@ -858,20 +860,21 @@ function DataModules:GetObjectName(type, id)
     -- quest-log line names its giver as the dialog did. It holds quest givers only - the ids
     -- the packs' questlog tables can return - and a giver missing there is one whose name the
     -- language does not translate.
+    locale=Entities:NormalizeLocale(locale or Entities:ClientLocale())
     local localized = GiverNames and GiverNames[kind] and GiverNames[kind][id]
-    if localized then
-        return localized
+    if localized and locale==Entities:ClientLocale() then
+        return localized,locale
     end
-
+    local english
     for _, module in self:GetModules() do
-        local data = module[table]
-        if data then
-            local npcName = data[id]
-            if npcName then
-                return npcName
-            end
+        local data,sourceLocale=TextLookup(module,table)
+        local npcName=data and data[id]
+        if npcName then
+            if sourceLocale==locale then return npcName,sourceLocale end
+            if sourceLocale=="enUS" and not english then english=npcName end
         end
     end
+    if english then return english,"enUS" end
 end
 
 ---@type table<SoundEvent, fun(soundData: SoundData): string|nil>

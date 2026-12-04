@@ -2,14 +2,25 @@
 -- not enter VoiceOver's private environment: SSCQuestState is shared with the UI.
 SSCQuestState = SSCQuestState or {}
 local QuestState = SSCQuestState
+local Entities=assert(SSCQuestEntities)
 local active = {}
 QuestState.revision = 0
 -- In-memory cooldown for missing native quest titles. A failed or dropped
 -- query must not permanently block a later request. No background timer.
 local TITLE_RETRY_INTERVAL = 15
 local ask = {}
+local askLocale
+local function CurrentRequests()
+    local locale=Entities:ClientLocale()
+    if locale~=askLocale then ask={};askLocale=locale end
+    return locale
+end
 local function Saved()
     return SpokenEnv.Persistence.character.Stories.journal
+end
+local function StoreTitle(id,title,locale)
+    local bucket=Entities:LocaleBucket(Saved(),"titlesByLocale",locale,true)
+    if bucket then bucket[id]=title end
 end
 QuestState.Saved = Saved
 local function Tracking()
@@ -31,12 +42,16 @@ end
 function QuestState:Title(id, fallback, request)
     id = ValidID(id)
     if not id then return fallback or "Unknown Quest" end
-    local cached = Saved().titles[id]
+    local locale=CurrentRequests()
+    local bucket=Entities:LocaleBucket(Saved(),"titlesByLocale",locale)
+    local english=Entities:LocaleBucket(Saved(),"titlesByLocale","enUS")
+    local cached=bucket and bucket[id]
+    local base=english and english[id] or fallback
     local title = Call(C_QuestLog, "GetTitleForQuestID", id)
     if type(title) == "string" and title ~= "" then
         local previous = ask[id]
         ask[id] = nil
-        if Tracking() then Saved().titles[id] = title end
+        if Tracking() then StoreTitle(id,title,locale) end
         -- The native title can become available before its completion event.
         -- Invalidate an old tree label once, not on every successful lookup.
         if previous and title ~= previous.displayed then
@@ -50,11 +65,11 @@ function QuestState:Title(id, fallback, request)
         if not previous or now - previous.at >= TITLE_RETRY_INTERVAL then
             -- Even an API error observes the cooldown: repeated UI refreshes
             -- must not spin on an unavailable native query function.
-            ask[id] = {at = now, displayed = cached or fallback or ("Quest " .. id)}
+            ask[id] = {at = now, displayed = cached or base or ("Quest " .. id)}
             pcall(C_QuestLog.RequestLoadQuestByID, id)
         end
     end
-    return cached or fallback or ("Quest " .. id)
+    return cached or base or ("Quest " .. id)
 end
 function QuestState:IsActive(id)
     id = ValidID(id)
@@ -85,7 +100,7 @@ function QuestState:MarkSeen(id, title)
     local questJournal=Saved()
     if not questJournal.seen[id] then QuestState.revision=QuestState.revision+1 end
     questJournal.seen[id]=true
-    if type(title)=="string" and title~="" then questJournal.titles[id]=title end
+    if type(title)=="string" and title~="" then StoreTitle(id,title,Entities:ClientLocale()) end
 end
 function QuestState:MarkCompleted(id)
     if not Tracking() then return end
@@ -217,12 +232,13 @@ frame:SetScript("OnEvent",function(self,evt,a1,a2)
         -- Only a previously requested, usable new title changes the tree.
         -- Unsuccessful and duplicate events do not trigger repeated rebuilds.
         local id=ValidID(a1)
+        local locale=CurrentRequests()
         local previous=id and ask[id]
         if not previous then return end
         local title=Call(C_QuestLog,"GetTitleForQuestID",id)
         if type(title)~="string" or title=="" then return end
         ask[id]=nil
-        Saved().titles[id]=title
+        StoreTitle(id,title,locale)
         if title==previous.displayed then return end
         QuestState.revision=QuestState.revision+1
     end

@@ -23,7 +23,7 @@ end
 local Entities=assert(SSCQuestEntities,"QuestEntities must load before QuestCatalog")
 local function SortName(sort)
     if specialNames[sort] then return specialNames[sort] end
-    return Entities:SourceSortName(sort,GetLocale and GetLocale() or "enUS") or tostring(sort)
+    return Entities:SourceSortName(sort,Entities:ClientLocale()) or tostring(sort)
 end
 function QuestCatalog:Entry(id)
     return Entities:Get(id)
@@ -132,7 +132,7 @@ local function ChainName(first)
     local entry=Entities:Get(first)
     local label=entry and entry.chainLabel
     if label and label.questID and Entities:Exists(label.questID) then return QuestCatalog:Title(label.questID) end
-    if label and label.names then return label.names[GetLocale and GetLocale() or "enUS"] or label.names[1] end
+    if label and label.names then return label.names[Entities:ClientLocale()] or label.names[1] end
     return QuestCatalog:Title(first)
 end
 -- Fresh public chain metadata. The structural graph may include members

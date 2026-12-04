@@ -43,6 +43,45 @@ function Stages:Reference(id,key)
         reportTarget=string.format("quest/%d/%s",id,spec.key)}
 end
 
+-- Q4: content language is independent of audio preference. Do not treat
+-- untagged historical captures as English. enGB shares the enUS text key.
+function Entities:ClientLocale()
+    local shared=Spoken and Spoken.Language
+    local locale=shared and shared.GetClientLanguage and shared:GetClientLanguage()
+    if not locale then locale=GetLocale and GetLocale() or "enUS" end
+    return self:NormalizeLocale(locale)
+end
+function Entities:NormalizeLocale(locale)
+    if locale=="enGB" then return "enUS" end
+    if type(locale)=="string" and locale~="" then return locale end
+    return "enUS"
+end
+-- New locale-indexed fields are additive; the original untagged tables
+-- remain untouched for migration/inspection. Never silently replace data.
+function Entities:LocaleBucket(owner,field,locale,create)
+    if not owner then return nil end
+    locale=self:NormalizeLocale(locale or self:ClientLocale())
+    local map=owner[field]
+    if map==nil and create then map={};owner[field]=map end
+    if type(map)~="table" then return nil end
+    local bucket=map[locale]
+    if bucket==nil and create then bucket={};map[locale]=bucket end
+    if type(bucket)=="table" then return bucket end
+end
+function Entities:RememberTitleID(character,title,id)
+    if type(title)~="string" or title=="" or type(id)~="number" or
+       id<=0 or id~=math.floor(id) then return end
+    local bucket=self:LocaleBucket(character,"RecentQuestTitleToIDByLocale",nil,true)
+    if not bucket then return end
+    local prior=bucket[title]
+    if prior==nil then bucket[title]=id
+    elseif prior~=id then bucket[title]=false end
+end
+function Entities:FindRecentTitleID(character,title)
+    local bucket=self:LocaleBucket(character,"RecentQuestTitleToIDByLocale")
+    local id=bucket and bucket[title]
+    if type(id)=="number" and id>0 then return id end
+end
 local empty={}
 local function Corpus()
     local raw=_G.SpokenQuestsCompendium
@@ -92,7 +131,7 @@ function Entities:GetParticipant(kind,id)
     local names=raw and raw[field]
     local name=names and names[id]
     return {key=kind..":"..id,kind=kind,id=id,
-        baseName=type(name)=="string" and name or nil}
+        baseName=type(name)=="string" and name or nil,baseLocale="enUS"}
 end
 -- Interpret legacy field shape in exactly one place. Role and faction
 -- belong to the relationship; they are not properties of the participant.
@@ -255,7 +294,7 @@ function Entities:IsEligible(quest)
     end
     return true
 end
-local function Locale() return GetLocale and GetLocale() or "enUS" end
+local function Locale() return Entities:ClientLocale() end
 -- One description of an entity, regardless of its imported source.
 -- A ready registry is authoritative, including unknown classifications.
 -- Cache only inside a tree build; public assignment results stay fresh.

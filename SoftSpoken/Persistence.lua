@@ -125,8 +125,8 @@ end
 
 function Persistence:ValidateCharacterHistory(character)
     CheckSchema(character, {
-        Stories = {journal = {seen = {}, completed = {}, titles = {}, dialogue = {}},
-            hasSeenGossipForNPC = {}, RecentQuestTitleToID = {}},
+        Stories = {journal = {seen = {}, completed = {}, titles = {}, dialogue = {}, titlesByLocale = {}, dialogueByLocale = {}},
+            hasSeenGossipForNPC = {}, RecentQuestTitleToID = {}, RecentQuestTitleToIDByLocale = {}},
         Places = {visited = {}, heard = {}, greeted = false},
         Writings = {read = {}, found = {}, locations = {}, acquisitions = {}},
     }, "character")
@@ -135,6 +135,22 @@ function Persistence:ValidateCharacterHistory(character)
     CheckMap(journal.titles, "string", "Stories.journal.titles")
     for id, stages in pairs(journal.dialogue or {}) do
         CheckMap(stages, "string", "Stories.journal.dialogue." .. tostring(id))
+    end
+    for locale, titles in pairs(journal.titlesByLocale or {}) do
+        CheckMap(titles,"string","Stories.journal.titlesByLocale."..tostring(locale))
+    end
+    for locale, quests in pairs(journal.dialogueByLocale or {}) do
+        CheckType(quests,"table","Stories.journal.dialogueByLocale."..tostring(locale))
+        for id, stages in pairs(quests) do
+            CheckMap(stages,"string","Stories.journal.dialogueByLocale."..tostring(locale).."."..tostring(id))
+        end
+    end
+    for locale, titles in pairs(stories.RecentQuestTitleToIDByLocale or {}) do
+        CheckType(titles,"table","Stories.RecentQuestTitleToIDByLocale."..tostring(locale))
+        for title,id in pairs(titles) do
+            assert(type(title)=="string" and (id==false or
+                (type(id)=="number" and id>0 and id==math.floor(id))),"Invalid localized quest title lookup")
+        end
     end
     -- History flags have historically been interpreted by truthiness in some
     -- readers. Preserve their serialized values rather than coercing them.
@@ -172,8 +188,11 @@ local function CharacterDB(character)
     EnsureTable(journal, "completed")
     EnsureTable(journal, "titles")
     EnsureTable(journal, "dialogue")
+    EnsureTable(journal, "titlesByLocale")
+    EnsureTable(journal, "dialogueByLocale")
     EnsureTable(stories, "hasSeenGossipForNPC")
     EnsureTable(stories, "RecentQuestTitleToID")
+    EnsureTable(stories, "RecentQuestTitleToIDByLocale")
 
     local places = EnsureTable(character, "Places")
     EnsureTable(places, "visited")
