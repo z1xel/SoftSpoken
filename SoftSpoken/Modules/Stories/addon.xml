@@ -25,12 +25,11 @@
     <Include file="Followup.lua"/>
 
     <Include file="Compatibility.lua"/>
-    <!-- Static Compendium datasets load with Quests before its UI adapters. -->
+    <!-- Static quest and dialogue datasets load before UI adapters. -->
     <Include file="Data\Compendium.lua"/>
     <Include file="Data\QuestText.lua"/>
     <Include file="Data\TurtleQuestText.lua"/>
-    <Include file="Data\TurtleAreaMeta.lua"/>
-    <!-- Phase 1: ClassicAPI quest state and upstream quest hierarchy. -->
+    <!-- ClassicAPI quest state; geography comes from the shared registry. -->
     <Include file="Compendium\QuestState.lua"/>
     <!-- Dialogue lookup and live capture are independent of Compendium presentation. -->
     <Include file="QuestDialogue.lua"/>

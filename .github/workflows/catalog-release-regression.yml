@@ -40,7 +40,7 @@ jobs:
           luac5.1 -p SoftSpoken/Modules/Stories/Data/Compendium.lua
           luac5.1 -p SoftSpoken/Modules/Stories/Data/QuestText.lua
           luac5.1 -p SoftSpoken/Modules/Stories/Data/TurtleQuestText.lua
-          luac5.1 -p SoftSpoken/Modules/Stories/Data/TurtleAreaMeta.lua
+          luac5.1 -p SoftSpoken/Modules/Stories/Compendium/QuestCatalog.lua
           luac5.1 -p SoftSpoken/Compendium/UI/DungeonNames.lua
       - name: Validate roster, speaker data associations and stage overlays
         run: |

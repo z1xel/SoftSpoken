@@ -21,7 +21,7 @@ setfenv(chunk,setmetatable({Compendium=SpokenCompendium},{__index=_G}));chunk()
 dofile("SoftSpoken/Compendium/UI/MapNames.lua")
 dofile("SoftSpoken/Compendium/UI/DungeonNames.lua")
 dofile(P.."Data/Compendium.lua")
-dofile(P.."Data/TurtleAreaMeta.lua")
+assert(SSCTurtleAreaMeta==nil,"legacy area metadata must not load")
 -- No class/race filtering for the full-corpus comparison.
 UnitRace=function() return "Unknown" end
 UnitClass=function() return "Unknown" end
@@ -49,7 +49,7 @@ local function Index(tree)
     visit(tree,nil)
     return nodes,parents
 end
--- Compare old content filing (registry unavailable) with canonical filing.
+-- Registry-unavailable mode retains every quest in explicit scoped groups.
 SpokenEnv.Locations=nil
 local old=C:BuildTree()
 local oldNodes,oldParents=Index(old)
@@ -68,15 +68,11 @@ for key,node in pairs(oldNodes) do
         setEqual(node.idSet,replacement.idSet,"category "..key)
     end
 end
-local function Direct(tree,legacy)
+local function Direct(tree,unavailable)
     local direct={}
     local function visit(node,owner)
-        -- Chain keys inherit the enclosing geographic prefix. They are
-        -- NOT geographical nodes (the S3 regression mistake).
         if not node.leaf and node.kind~="chain" then
-            if legacy then
-                if string.find(node.key,"^zone:") or string.find(node.key,"^dungeon:") or
-                    string.find(node.key,"^turtle%-area:") then owner=node.key end
+            if unavailable and string.find(node.key,"^held:") then owner=node.key
             elseif node.locationID then owner=node.locationID end
         end
         if node.leaf and owner then
@@ -90,41 +86,32 @@ local function Direct(tree,legacy)
     return direct
 end
 local direct=Direct(tree,false)
-local oldDirect=Direct(old,true)
-local expected,expectedLegacy={},{}
+local heldDirect=Direct(old,true)
+local expected,expectedHeld={},{}
 for id,entry in pairs(quests) do
-    -- Independently resolve raw source fields with their pinned scopes.
-    local function Add(location)
-        assert(location,"unmapped source "..id)
+    local function Add(namespace,value,scope)
+        local location=assert(r:ResolveContentIdentifier(namespace,value,scope),"unmapped source "..id)
         expected[location]=expected[location] or {}
         expected[location][id]=true
+        local key="held:"..namespace..":"..scope..":"..value
+        expectedHeld[key]=expectedHeld[key] or {}
+        expectedHeld[key][id]=true
     end
     if type(entry.zones)=="table" and table.getn(entry.zones)>0 then
-        if entry.dungeon then Add(r:ResolveContentIdentifier("instanceMap",entry.dungeon,"vanilla_instance_catalog"))
-        else
-            for _,map in ipairs(entry.zones) do Add(r:ResolveContentIdentifier("upstreamUiMap",map,"spoken_classic")) end
-        end
+        if entry.dungeon then Add("instanceMap",entry.dungeon,"vanilla_instance_catalog")
+        else for _,map in ipairs(entry.zones) do Add("upstreamUiMap",map,"spoken_classic") end end
     elseif type(entry.turtleArea)=="number" and entry.turtleArea>0 then
-        Add(r:ResolveContentIdentifier("areaTable",entry.turtleArea,"tortoise_snapshot"))
+        Add("areaTable",entry.turtleArea,"tortoise_snapshot")
     end
 end
 for key,ids in pairs(expected) do setEqual(ids,assert(direct[key],key),"direct "..key) end
 for key,ids in pairs(direct) do setEqual(ids,assert(expected[key],key),"direct "..key) end
--- Verify the corrected S3 checker also works on the compatibility tree.
-SpokenEnv.Locations=nil
-for id in pairs(quests) do
-    for _,p in ipairs(C:GetGeography(id)) do
-        local key
-        if p.kind=="zone" then key="zone:"..p.zoneID
-        elseif p.kind=="dungeon" then key="dungeon:"..p.zoneID..":"..p.dungeonID
-        else key="turtle-area:"..p.areaID end
-        expectedLegacy[key]=expectedLegacy[key] or {}
-        expectedLegacy[key][id]=true
-    end
+for key,ids in pairs(expectedHeld) do
+    setEqual(ids,assert(heldDirect[key],key),"unavailable "..key)
+    eq(oldNodes[key].resolutionStatus,"unavailable")
+    eq(oldParents[key],"zones:other")
 end
-SpokenEnv.Locations=r
-for key,ids in pairs(expectedLegacy) do setEqual(ids,assert(oldDirect[key],key),"legacy direct "..key) end
-for key,ids in pairs(oldDirect) do setEqual(ids,assert(expectedLegacy[key],key),"legacy direct "..key) end
+for key,ids in pairs(heldDirect) do setEqual(ids,assert(expectedHeld[key],key),"unavailable "..key) end
 local unique={}
 for key,node in pairs(nodes) do
     if node.locationID then
@@ -145,11 +132,8 @@ eq(nativeMapCalls,0,"upstream map names must never query native C_Map")
 eq(SSCQuestState:MapName(1429),"Elwynn Forest")
 local geographic,refs,sorts=0,0,0
 for id,entry in pairs(quests) do
-    local places=C:GetGeography(id)
     local assignments=C:GetLocationAssignments(id)
-    eq(table.getn(assignments),table.getn(places),"assignment/projection count "..id)
-    for i,a in ipairs(assignments) do
-        eq(a.locationID,places[i].locationID,"assignment/projection identity "..id)
+    for _,a in ipairs(assignments) do
         eq(a.status,"resolved","source status "..id)
         local location=assert(a.location,"missing canonical description "..id)
         local entity=assert(r:Get(a.locationID))
@@ -161,7 +145,6 @@ for id,entry in pairs(quests) do
         local continents=r:GetContinents(a.locationID)
         eq(table.getn(location.continents),table.getn(continents))
         for j,continent in ipairs(continents) do eq(location.continents[j],continent) end
-        eq(places[i].location.kind,entity.kind)
         if a.contextLocationID then
             eq(a.contextLocation.id,a.contextLocationID)
             eq(a.contextLocation.kind,r:Get(a.contextLocationID).kind)
@@ -202,22 +185,16 @@ for id,entry in pairs(quests) do
     if type(entry.zones)=="table" and table.getn(entry.zones)>0 or
         type(entry.turtleArea)=="number" and entry.turtleArea>0 then
         geographic=geographic+1
-        assert(table.getn(places)>0,"lost quest geography "..id)
-        for _,p in ipairs(places) do
+        assert(table.getn(assignments)>0,"lost quest geography "..id)
+        for _,a in ipairs(assignments) do
             refs=refs+1
-            assert(p.locationID and r:Get(p.locationID),"unmapped quest category "..id)
-            if p.kind=="dungeon" then
-                eq(p.locationID,r:ResolveContentIdentifier("instanceMap",p.dungeonID,"vanilla_instance_catalog"),"instance scope")
-                assert(p.contextLocationID and p.contextLocationID~=p.locationID,"instance distinct from entrance")
-            end
-            if p.sourceAreaID then
-                eq(p.locationID,r:ResolveContentIdentifier("areaTable",p.sourceAreaID,"tortoise_snapshot"),"snapshot scope")
-            end
+            assert(a.locationID and r:Get(a.locationID),"unmapped quest category "..id)
+            if a.source.field=="turtleArea" then eq(a.context,nil) end
         end
         assert(C:GeographyLabel(id)~="Place unknown (Turtle/uncatalogued quest)")
     elseif entry.sort then
         sorts=sorts+1
-        eq(table.getn(places),0,"sort must not resolve to a location")
+        eq(table.getn(assignments),0,"sort must not resolve to a location")
     end
 end
 eq(nodes["location:alterac_valley"].iconType,"pvp")
@@ -231,7 +208,7 @@ eq(nodes["location:quelthalas"].idSet[80370],true)
 eq(nodes["location:winter_veil_vale"].locationID,"winter_veil_vale")
 eq(nodes["location:winter_veil_vale"].kind,"zone")
 eq(nodes["location:winter_veil_vale"].instanceType,nil)
-eq(nodes["location:winter_veil_vale"].legacySeasonal,true)
+eq(nodes["location:winter_veil_vale"].legacySeasonal,nil)
 eq(nodes["location:winter_veil_vale"].entityKind,"zone")
 eq(nodes["location:winter_veil_vale"].idSet[40743],true)
 eq(r:Get("quelthalas").kind,"zone")
@@ -247,20 +224,14 @@ local assignment=C:GetLocationAssignments(7487)[1]
 eq(assignment.locationID,"molten_core")
 eq(assignment.source.field,"turtleArea")
 eq(assignment.source.value,2717)
-eq(assignment.contextLocationID,"searing_gorge")
-eq(assignment.context.field,"zones")
-eq(assignment.context.value,1427)
+eq(assignment.contextLocationID,nil)
+eq(assignment.context,nil)
 eq(assignment.status,"resolved")
 eq(assignment.location.kind,"raid")
 eq(assignment.location.instanceType,"raid")
 eq(table.getn(assignment.location.continents),0,"raid access does not imply containment")
-eq(assignment.contextLocation.kind,"zone")
-eq(assignment.contextLocation.continents[1],"eastern_kingdoms")
-local attunement=C:GetGeography(7487)[1]
-eq(attunement.kind,"dungeon")
-eq(attunement.locationID,"molten_core")
-eq(attunement.dungeonID,409)
-eq(attunement.zoneID,1427)
+eq(assignment.contextLocation,nil)
+eq(C:GeographyLabel(7487),r:GetName("molten_core","enUS"))
 eq(nodes["location:blackrock_mountain"].locationID,"blackrock_mountain")
 eq(nodes["location:hateforge_quarry"].locationID,"hateforge_quarry")
 eq(nodes["location:hateforge_quarry"].instanceType,"dungeon")
@@ -273,7 +244,7 @@ eq(r:ByInstanceMapID(209),"zulfarrak")
 for _,id in ipairs({"blackrock_depths","blackrock_spire","molten_core","blackwing_lair"}) do
     eq(parents["location:"..id],"location:blackrock_mountain")
 end
-eq(parents["location:blackrock_mountain"],"continent:1415")
+eq(parents["location:blackrock_mountain"],"location:eastern_kingdoms")
 eq(parents["location:tower_of_karazhan"],"location:deadwind_pass.karazhan")
 eq(parents["location:deadwind_pass.karazhan"],"location:deadwind_pass")
 eq(parents["location:stormwrought_ruins"],"location:balor")
@@ -281,10 +252,10 @@ eq(parents["location:stormwind_vault"],"location:elwynn_forest")
 eq(parents["location:stormwind_stockade"],"location:stormwind_city")
 eq(parents["location:stormwind_city"],"location:elwynn_forest")
 eq(parents["location:timbermaw_hold"],"location:timbermaw_hold.exterior")
-eq(parents["location:timbermaw_hold.exterior"],"continent:1414")
+eq(parents["location:timbermaw_hold.exterior"],"location:kalimdor")
 eq(parents["location:winter_veil_vale"],"zones:other")
 eq(parents["location:caverns_of_time.exterior"],"location:tanaris")
-eq(parents["location:grim_reaches"],"continent:1415")
+eq(parents["location:grim_reaches"],"location:eastern_kingdoms")
 -- The place identity is independent of the source filing context.
 eq(nodes["location:molten_core"].contextLocationID,"blackrock_mountain")
 assert(not r:IsWithin("molten_core","blackrock_mountain"))
@@ -302,23 +273,17 @@ for key,node in pairs(nodes) do
         eq(node.iconType,(entity.kind=="arena" or entity.kind=="battleground") and "pvp" or nil,key.." PvP")
     end
 end
--- Poison redundant legacy classifications and names: a ready registry wins.
-local meta=SSCTurtleAreaMeta[5098]
-local savedName,savedType=meta.name,meta.instanceType
-meta.name="WRONG LEGACY NAME";meta.instanceType="raid"
-local savedMap,savedDungeon,savedInstance=SSCQuestState.MapName,SpokenCompendium.DungeonName,SpokenCompendium.InstanceType
-local function noFallback() error("legacy fallback invoked for resolved location") end
-SSCQuestState.MapName=noFallback
-SpokenCompendium.DungeonName=noFallback
-SpokenCompendium.InstanceType=noFallback
+-- No runtime dependence on old metadata or shared UI name tables.
+local savedCompendium=SpokenCompendium
+local savedMap=SSCQuestState.MapName
+SpokenCompendium=nil
+SSCQuestState.MapName=function() error("legacy map name called") end
 local authoritative=Index(C:BuildTree())
 eq(authoritative["location:hateforge_quarry"].label,r:GetName("hateforge_quarry","enUS"))
 eq(authoritative["location:hateforge_quarry"].instanceType,"dungeon")
 eq(C:GeographyLabel(7487),r:GetName("molten_core","enUS"))
+SpokenCompendium=savedCompendium
 SSCQuestState.MapName=savedMap
-SpokenCompendium.DungeonName=savedDungeon
-SpokenCompendium.InstanceType=savedInstance
-meta.name=savedName;meta.instanceType=savedType
 eq(nodes["unknown"].idSet[unknown],true)
 eq(journal.completed[unknown],true)
 eq(count(journal.seen),0);eq(count(journal.titles),0)
@@ -329,12 +294,6 @@ quests[unknown+2]={"non-geographic sort",sort=209}
 quests[unknown+3]={"held upstream map",zones={616}}
 quests[unknown+4]={"same quest repeated",zones={1429,1429}}
 quests[unknown+5]={"multi-zone quest",zones={1429,1436}}
-local p=C:GetGeography(unknown+1)[1]
-eq(p.locationID,nil);eq(p.areaID,87);eq(p.kind,"area")
-eq(table.getn(C:GetGeography(unknown+2)),0)
-eq(C:GetGeography(unknown+3)[1].locationID,nil)
-eq(table.getn(C:GetGeography(unknown+4)),1)
-eq(table.getn(C:GetGeography(unknown+5)),2)
 local held=C:GetLocationAssignments(unknown+1)[1]
 eq(held.status,"unknown");eq(held.locationID,nil);eq(held.location,nil)
 eq(held.source.scope,"tortoise_snapshot");eq(held.source.value,87)
@@ -350,7 +309,7 @@ eq(table.getn(C:GetLocationAssignments(unknown+5)),2)
 SpokenEnv.Locations=nil
 local unavailable=C:GetLocationAssignments(7487)[1]
 eq(unavailable.status,"unavailable");eq(unavailable.locationID,nil);eq(unavailable.location,nil)
-eq(unavailable.context.status,"unavailable")
+eq(unavailable.context,nil)
 SpokenEnv.Locations=r
 eq(C:GetLocationAssignments(7487)[1].status,"resolved")
 local fresh=C:GetLocationAssignments(7487)
@@ -369,20 +328,23 @@ eq(n["held:upstreamUiMap:spoken_classic:616"].locationID,nil)
 eq(n["location:elwynn_forest"].idSet[unknown+5],true)
 eq(n["location:westfall"].idSet[unknown+5],true)
 eq(updated.idSet[unknown+5],true)
--- A cyclic source-only presentation parent must not recurse forever or
--- hide either quest. No native interpretation of the unknown IDs.
-local a,b=unknown+6,unknown+7
-quests[a]={"cyclic area A",turtleArea=a}
-quests[b]={"cyclic area B",turtleArea=b}
-SSCTurtleAreaMeta[a]={name="Cycle A",parentArea=b}
-SSCTurtleAreaMeta[b]={name="Cycle B",parentArea=a}
+-- Registry-unavailable and unknown data have the same explicit groups.
 SpokenEnv.Locations=nil
-local cycleTree=C:BuildTree()
-local cyclic,cycleParents=Index(cycleTree)
-eq(cycleTree.total,6654)
-eq(cycleParents["turtle-area:"..a],"zones:other")
-eq(cycleParents["turtle-area:"..b],"zones:other")
-eq(cyclic["turtle-area:"..a].idSet[a],true)
-eq(cyclic["turtle-area:"..b].idSet[b],true)
+local unavailableTree=C:BuildTree()
+local unavailableNodes,unavailableParents=Index(unavailableTree)
+eq(unavailableTree.total,6652)
+eq(unavailableNodes["held:areaTable:tortoise_snapshot:87"].resolutionStatus,"unavailable")
+eq(unavailableParents["held:areaTable:tortoise_snapshot:87"],"zones:other")
+eq(unavailableNodes["held:areaTable:tortoise_snapshot:2717"].idSet[7487],true)
 SpokenEnv.Locations=r
+-- Raw zone context still survives where the quest actually provides it.
+local contextQuest=unknown+6
+quests[contextQuest]={"instance with two source contexts",zones={1427,1428},dungeon=409}
+local a=C:GetLocationAssignments(contextQuest)
+eq(table.getn(a),2)
+eq(a[1].locationID,"molten_core");eq(a[1].contextLocationID,"searing_gorge")
+eq(a[2].locationID,"molten_core");eq(a[2].contextLocationID,"burning_steppes")
+local merged=C:BuildTree()
+eq(merged.total,6653)
+eq(Direct(merged,false).molten_core[contextQuest],true)
 print("PASS: Stories canonical navigation, "..geographic.." geographical quests, "..refs.." category memberships, "..sorts.." sort-only quests; all canonical direct memberships, nongeographic rosters and unknown history retained")

@@ -22,9 +22,6 @@ local raceIDs={Human=1,Orc=2,Dwarf=3,NightElf=4,Scourge=5,Undead=5,
     Tauren=6,Gnome=7,Troll=8}
 local classIDs={WARRIOR=1,PALADIN=2,HUNTER=3,ROGUE=4,PRIEST=5,
     SHAMAN=7,MAGE=8,WARLOCK=9,DRUID=11}
--- Legacy compatibility only when the shared registry is not ready.
-local pvpZones={ [1459]=true,[1460]=true,[1461]=true } -- AV, WSG, AB
-local pvpAreas={ [4014]=true,[5023]=true } -- Blood Ring arena, Sunnyglade Valley battleground
 -- Upstream's arithmetic race/class-mask check (avoids 32-bit bitwise truncation).
 local function Has(mask,id,bits)
     if not id or id<1 then return true end
@@ -196,15 +193,6 @@ local function ResolveReference(r,field,value)
     return {field=field,namespace=source.namespace,scope=source.scope,value=value,
             locationID=id,status=id and "resolved" or status or "unknown"}
 end
-local function MapLocation(r,value)
-    return ResolveReference(r,"zones",value).locationID
-end
-local function InstanceLocation(r,value)
-    return ResolveReference(r,"dungeon",value).locationID
-end
-local function AreaLocation(r,value)
-    return ResolveReference(r,"turtleArea",value).locationID
-end
 -- One description of an entity, regardless of its imported source.
 -- A ready registry is authoritative, including unknown classifications.
 -- Cache only inside a tree build; public assignment results stay fresh.
@@ -221,54 +209,7 @@ local function DescribeLocation(r,id,cache)
     if cache then cache[id]=description end
     return description
 end
-local function LocationName(r,id)
-    return id and r and r:GetName(id,Locale())
-end
-local function ContentValues(r,id,namespace,scope)
-    local result={}
-    if id and r then
-        for _,b in ipairs(r:GetContentBindings(id)) do
-            if b.namespace==namespace and b.sourceScope==scope then
-                table.insert(result,b.value)
-            end
-        end
-    end
-    table.sort(result)
-    return result
-end
-local function UniqueValue(r,id,namespace,scope)
-    local values=ContentValues(r,id,namespace,scope)
-    if table.getn(values)==1 then return values[1] end
-end
-local function UpstreamMap(r,id)
-    return UniqueValue(r,id,"upstreamUiMap","spoken_classic")
-end
-local function Continent(r,id,cache)
-    local location=DescribeLocation(r,id,cache)
-    -- Do not pick a continent from ambiguous or absent physical ancestry.
-    -- Translate only at the existing numeric tree's compatibility boundary.
-    if location and table.getn(location.continents)==1 then
-        return UpstreamMap(r,location.continents[1])
-    end
-end
-local function ApplyClassification(node,r,location,legacyInstance,legacyPvP)
-    if location then
-        node.entityKind=location.kind
-        node.instanceType=location.instanceType
-        node.iconType=location.iconType
-    elseif not r then
-        if legacyInstance=="dungeon" or legacyInstance=="raid" then
-            node.instanceType=legacyInstance
-        end
-        if legacyPvP then node.iconType="pvp" end
-    end
-end
-local function Zone(r,value)
-    local id=MapLocation(r,value)
-    return {locationID=id,mapID=UpstreamMap(r,id) or value,
-            sourceMapID=value,kind="zone"}
-end
--- Canonical assignment model, independent of the legacy category keys.
+-- Canonical assignment model. Raw source IDs remain scoped provenance.
 -- 'source' identifies the quest's catalogued place. 'context' is only a
 -- source filing reference; it is NOT an objective, containment or entrance
 -- assertion. 'provenance' preserves repeated and aliased source references.
@@ -277,7 +218,7 @@ local function ReferenceKey(ref)
     if not ref then return "" end
     return ref.locationID or (ref.namespace..":"..ref.scope..":"..tostring(ref.value))
 end
-local function ResolveAssignments(entry,r,areaMeta,cache)
+local function ResolveAssignments(entry,r,cache)
     local result,byKey={},{}
     if not entry then return result end
     local function Add(source,context)
@@ -305,219 +246,42 @@ local function ResolveAssignments(entry,r,areaMeta,cache)
             else Add(zone) end
         end
     elseif type(entry.turtleArea)=="number" and entry.turtleArea>0 then
-        local source=ResolveReference(r,"turtleArea",entry.turtleArea)
-        local meta=areaMeta[entry.turtleArea]
-        local context
-        if meta and meta.parentZone then context=ResolveReference(r,"zones",meta.parentZone)
-        elseif meta and meta.parentArea then context=ResolveReference(r,"turtleArea",meta.parentArea) end
-        Add(source,context)
+        -- The old area parent was presentation metadata, not a field of
+        -- this quest. Keep only the actual source reference at runtime.
+        Add(ResolveReference(r,"turtleArea",entry.turtleArea))
     end
     return result
 end
 
--- S1 compatibility projection. Retain existing categories, numeric IDs and
--- subtitles while later stages switch the tree to canonical assignments.
--- Never use a Places-only map binding to decide the kind of a quest category.
-local function ProjectAssignment(item,r,areaMeta)
-    local source,context=item.source,item.context
-    local id,value=item.locationID,source.value
-    if source.field=="zones" then
-        local mapID=UpstreamMap(r,id) or value
-        return {kind="zone",locationID=id,mapID=mapID,zoneID=mapID,sourceMapID=value}
-    elseif source.field=="dungeon" then
-        return {kind="dungeon",locationID=id,
-            dungeonID=UniqueValue(r,id,"instanceMap","vanilla_instance_catalog") or value,
-            sourceDungeonID=value,zoneID=UpstreamMap(r,item.contextLocationID) or context.value,
-            contextLocationID=item.contextLocationID,sourceMapID=context.value}
-    end
-    local aid=value
-    local meta=areaMeta[aid]
-    local mapID=meta and meta.uiMapID
-    local dungeonID=meta and meta.dungeonMapID
-    if r then
-        if mapID and (not id or MapLocation(r,mapID)~=id) then mapID=nil end
-        if dungeonID and (not id or InstanceLocation(r,dungeonID)~=id) then dungeonID=nil end
-    end
-    if mapID then
-        return {kind="zone",locationID=id,zoneID=mapID,
-            sourceAreaID=aid,sourceScope="tortoise_snapshot"}
-    elseif dungeonID and meta and meta.parentZone and
-        (not r or (item.contextLocationID and InstanceLocation(r,dungeonID)==id)) then
-        return {kind="dungeon",locationID=id,dungeonID=dungeonID,
-            zoneID=UpstreamMap(r,item.contextLocationID) or meta.parentZone,
-            contextLocationID=item.contextLocationID,sourceAreaID=aid,sourceScope="tortoise_snapshot"}
-    end
-    local aliases=ContentValues(r,id,"areaTable","tortoise_snapshot")
-    local representative=aliases[1] or aid
-    local presentation=areaMeta[representative] or meta
-    return {kind="area",locationID=id,areaID=representative,
-        sourceAreaID=aid,sourceScope="tortoise_snapshot",meta=presentation,
-        legacySeasonal=presentation and presentation.instanceType=="seasonal" or nil,
-        instanceType=not r and presentation and
-            (presentation.instanceType=="raid" or presentation.instanceType=="dungeon") and
-            presentation.instanceType or nil}
-end
-local function Geography(entry,r,areaMeta,cache)
-    local result={}
-    for _,item in ipairs(ResolveAssignments(entry,r,areaMeta,cache)) do
-        local projected=ProjectAssignment(item,r,areaMeta)
-        projected.location=item.location
-        projected.contextLocation=item.contextLocation
-        if item.location then projected.instanceType=item.location.instanceType end
-        table.insert(result,projected)
-    end
-    return result
-end
-
--- Public canonical input for the subsequent entity-driven tree. A fresh
--- result is computed on each call; no persistent data or stale cache.
+-- Public canonical assignments; no legacy numeric presentation projection.
 function QuestCatalog:GetLocationAssignments(questID)
-    return ResolveAssignments(self:Entry(questID),Registry(),_G.SSCTurtleAreaMeta or {})
+    return ResolveAssignments(self:Entry(questID),Registry())
 end
-function QuestCatalog:GetGeography(questID)
-    return Geography(self:Entry(questID),Registry(),_G.SSCTurtleAreaMeta or {})
+local function UnresolvedName(source)
+    return "Unresolved "..source.field.." "..tostring(source.value)
 end
-
 function QuestCatalog:GeographyLabel(questID)
-    local entry=self:Entry(questID)
-    local r=Registry()
-    local places=Geography(entry,r,_G.SSCTurtleAreaMeta or {})
     local names,seen={},{}
-    for _,p in ipairs(places) do
-        local name
-        if p.sourceAreaID and p.kind=="dungeon" then
-            name=LocationName(r,p.locationID) or SpokenCompendium.DungeonName(p.dungeonID)
-        elseif p.kind=="area" then
-            name=LocationName(r,p.locationID) or (p.meta and p.meta.name) or ("Turtle Area "..p.sourceAreaID)
-        elseif p.zoneID then
-            -- Preserve the source quest's existing entrance-zone subtitle.
-            name=LocationName(r,p.contextLocationID or p.locationID and p.kind=="zone" and p.locationID)
-                or QuestState:MapName(p.zoneID)
-        end
-        if name and not seen[name] then seen[name]=true;table.insert(names,name) end
+    for _,item in ipairs(self:GetLocationAssignments(questID)) do
+        local name=item.location and item.location.name or UnresolvedName(item.source)
+        if not seen[name] then seen[name]=true;table.insert(names,name) end
     end
     if table.getn(names)>0 then return table.concat(names,", ") end
+    local entry=self:Entry(questID)
     if entry and entry.sort then return SortName(entry.sort) end
     return "Place unknown (Turtle/uncatalogued quest)"
-end
-
--- S3: the only source-specific part of geographical tree construction is
--- this legacy placement policy. A placement is a view of a canonical
--- entity, not a second entity. Keep old UI keys until S4 chooses new filing.
--- The same entity can intentionally have several placements (multi-zone
--- instance filing); unknown scoped IDs retain their original display keys.
-local function LegacyGeography(r,areaMeta)
-    local graph={placements={},descriptions={},areaByLocation={}}
-    local function Ensure(key,locationID,role,value)
-        local placement=graph.placements[key]
-        if not placement then
-            placement={key=key,locationID=locationID,role=role,value=value,ids={},seen={}}
-            graph.placements[key]=placement
-        elseif locationID then
-            assert(not placement.locationID or placement.locationID==locationID,
-                "Conflicting canonical identity for "..key)
-            placement.locationID=locationID
-        end
-        placement.location=DescribeLocation(r,placement.locationID,graph.descriptions)
-        return placement
-    end
-    local function ZonePlacement(mapID,id)
-        local row=Ensure("zone:"..mapID,id or MapLocation(r,mapID),"zone",mapID)
-        row.mapID=mapID
-        return row
-    end
-    function graph:Add(place,questID)
-        local row
-        if place.kind=="zone" then
-            row=ZonePlacement(place.zoneID,place.locationID)
-        elseif place.kind=="dungeon" then
-            local parent=ZonePlacement(place.zoneID,place.contextLocationID)
-            row=Ensure("dungeon:"..place.zoneID..":"..place.dungeonID,
-                place.locationID,"instance",place.dungeonID)
-            row.parentKey=parent.key
-            row.contextLocationID=parent.locationID
-            row.dungeonMapID=place.dungeonID
-        else
-            row=Ensure("turtle-area:"..place.areaID,place.locationID,"area",place.areaID)
-            row.areaID=place.areaID
-            row.meta=place.meta
-            row.legacyInstance=place.instanceType
-            row.legacySeasonal=place.legacySeasonal
-            if row.locationID then self.areaByLocation[row.locationID]=row.key end
-            if row.meta and row.meta.parentZone then
-                local zone=Zone(r,row.meta.parentZone)
-                row.zoneParent=ZonePlacement(zone.mapID,zone.locationID).key
-            end
-        end
-        if not row.seen[questID] then
-            row.seen[questID]=true
-            table.insert(row.ids,questID)
-        end
-    end
-    -- Resolve the legacy navigation policy once after collecting every
-    -- placement. A missing city region/parent area is not invented.
-    function graph:Finish()
-        local cityIn=SpokenCompendium and SpokenCompendium.CITY_IN or {}
-        for _,row in pairs(self.placements) do
-            local value=row.value
-            local name=row.location and row.location.name
-            if row.role=="zone" then
-                row.label=name or QuestState:MapName(value)
-                row.kind="zone"
-                row.legacyPvP=pvpZones[value]
-                local region=cityIn[value]
-                local map=region or value
-                local cont=Continent(r,MapLocation(r,map),self.descriptions)
-                if not r and SpokenCompendium and SpokenCompendium.ContinentOf then
-                    cont=SpokenCompendium.ContinentOf(map)
-                end
-                local parent=region and "zone:"..region
-                row.parentKey=(parent and self.placements[parent] and parent)
-                    or (cont and "continent:"..cont) or "zones:other"
-                row.phase=2
-            elseif row.role=="instance" then
-                row.label=name or SpokenCompendium.DungeonName(value)
-                row.kind="dungeon"
-                row.legacyInstance=not r and SpokenCompendium.InstanceType(value)
-                row.phase=1
-            else
-                local meta=row.meta
-                row.label=name or (meta and meta.name) or ("Turtle Area "..value)
-                local instance=row.location and row.location.instanceType or row.legacyInstance
-                row.kind=(instance=="dungeon" or instance=="raid") and "dungeon" or "zone"
-                row.legacyPvP=pvpAreas[value]
-                local parent
-                if meta and meta.parentArea then
-                    local canonical=AreaLocation(r,meta.parentArea)
-                    parent=canonical and self.areaByLocation[canonical]
-                    if not r then
-                        local key="turtle-area:"..meta.parentArea
-                        if self.placements[key] then parent=key end
-                    end
-                end
-                local cont=Continent(r,row.locationID,self.descriptions) or (meta and meta.continent)
-                row.parentKey=parent or row.zoneParent or (cont and "continent:"..cont) or "zones:other"
-                row.phase=3
-            end
-        end
-        return self.placements
-    end
-    return graph
 end
 
 -- S4: canonical navigation is a presentation policy, not additional
 -- physical containment. Use only reviewed containment and access relations.
 -- Each entity has one placement; multiple source contexts union their quests.
-local function CanonicalGeography(r,areaMeta)
+local function CanonicalGeography(r)
     local graph={placements={},descriptions={},direct={}}
     local function IsInstance(id)
         local entity=r:Get(id)
         return entity and (entity.kind=="dungeon" or entity.kind=="raid")
     end
     local function Key(id)
-        -- Preserve the two existing root keys (initial UI expansion state).
-        if id=="kalimdor" then return "continent:1414" end
-        if id=="eastern_kingdoms" then return "continent:1415" end
         return "location:"..id
     end
     local function PhysicalParents(id)
@@ -572,12 +336,12 @@ local function CanonicalGeography(r,areaMeta)
             row=Ensure(item.locationID)
             self.direct[item.locationID]=true
         else
-            -- Ready registry, unresolved scoped content: keep it explicit,
-            -- and never substitute a numerically matching native map.
+            -- Unresolved or unavailable registry: retain the source group
+            -- without inventing an identity or a second geographical tree.
             local key="held:"..ReferenceKey(item.source)
             row=self.placements[key]
             if not row then
-                row={key=key,value=key,label="Unresolved "..item.source.field.." "..tostring(item.source.value),
+                row={key=key,value=key,label=UnresolvedName(item.source),
                     kind="zone",phase=2,parentKey="zones:other",ids={},seen={},
                     resolutionStatus=item.status,source=item.source}
                 self.placements[key]=row
@@ -586,8 +350,6 @@ local function CanonicalGeography(r,areaMeta)
         if not row.seen[questID] then
             row.seen[questID]=true;table.insert(row.ids,questID)
         end
-        local meta=item.source.field=="turtleArea" and areaMeta[item.source.value]
-        if meta and meta.instanceType=="seasonal" then row.legacySeasonal=true end
     end
     -- Resolve the complete navigation path before emitting any parent rows.
     -- A shared or cross-region outdoor complex stays visible. Ordinary
@@ -684,25 +446,30 @@ local function CanonicalGeography(r,areaMeta)
     return graph
 end
 
--- One renderer for canonical navigation and registry-unavailable legacy
--- compatibility. It consumes descriptions, parent keys and IDs uniformly.
--- Phase 1 groups are sorted with chains before direct quest leaves; phases
--- 2/3 follow them, preserving the established city/area browsing order.
+-- One renderer, including explicitly unresolved groups when the registry
+-- is unavailable. Instance groups sort with chains before direct leaves.
 local function BuildGeography(root,r,graph)
-    local roots={}
-    for _,mapID in ipairs({1414,1415}) do
-        local id=MapLocation(r,mapID)
-        local fallback=mapID==1414 and "Kalimdor" or "Eastern Kingdoms"
-        local node=Attach(root,Node("continent:"..mapID,LocationName(r,id) or fallback,"continent"))
-        node.locationID=id
-        ApplyClassification(node,r,DescribeLocation(r,id,graph.descriptions))
-        roots[node.key]=node
+    local roots,rootIDs={},{}
+    local placements=graph:Finish()
+    if r then
+        -- The two supported continent roots are presentation order only.
+        -- Their names, kinds and identities come directly from the registry.
+        for _,id in ipairs({"kalimdor","eastern_kingdoms"}) do
+            local location=DescribeLocation(r,id,graph.descriptions)
+            if location and location.kind=="continent" then
+                local node=Attach(root,Node("location:"..id,location.name,"continent"))
+                node.locationID=id
+                node.entityKind=location.kind
+                roots[node.key]=node
+                local row=placements[node.key]
+                if row then rootIDs[node.key]=row.ids;placements[node.key]=nil end
+            end
+        end
     end
     local loose=Attach(root,Node("zones:other","Other Lands","section"))
     roots[loose.key]=loose
-    local placements=graph:Finish()
     local children={}
-    -- Reject malformed/cyclic legacy parent paths without dropping quests.
+    -- Reject malformed/cyclic navigation paths without dropping quests.
     -- Route only the affected placement to Other Lands.
     local function ValidParent(row)
         local parent=row.parentKey
@@ -733,32 +500,29 @@ local function BuildGeography(root,r,graph)
             local child=Attach(node,Node(row.key,row.label,row.kind))
             child.locationID=row.locationID
             child.contextLocationID=row.contextLocationID
-            child.mapID=row.mapID
-            child.dungeonMapID=row.dungeonMapID
-            child.areaID=row.areaID
-            child.legacySeasonal=row.legacySeasonal
             child.resolutionStatus=row.resolutionStatus
-            ApplyClassification(child,r,row.location,row.legacyInstance,row.legacyPvP)
+            if row.location then
+                child.entityKind=row.location.kind
+                child.instanceType=row.location.instanceType
+                child.iconType=row.location.iconType
+            end
             Render(child,row.ids)
         end
         for _,row in ipairs(rows) do if row.phase==1 then Append(row) end end
         MakeLeaves(node,ids)
         for _,row in ipairs(rows) do if row.phase~=1 then Append(row) end end
     end
-    for _,node in ipairs(root.children) do Render(node,{}) end
+    for _,node in ipairs(root.children) do Render(node,rootIDs[node.key] or {}) end
 end
 
 function QuestCatalog:BuildTree()
     local all,sorts,unknown={},{},{}
-    local areaMeta=_G.SSCTurtleAreaMeta or {}
     local r=Registry()
-    local graph=r and CanonicalGeography(r,areaMeta) or LegacyGeography(r,areaMeta)
+    local graph=CanonicalGeography(r)
     for id,entry in pairs(Raw().quests) do
         if Allowed(entry) then
             all[id]=true
-            local places
-            if r then places=ResolveAssignments(entry,r,areaMeta,graph.descriptions)
-            else places=Geography(entry,r,areaMeta,graph.descriptions) end
+            local places=ResolveAssignments(entry,r,graph.descriptions)
             if table.getn(places)>0 then
                 for _,place in ipairs(places) do graph:Add(place,id) end
             elseif entry.sort then

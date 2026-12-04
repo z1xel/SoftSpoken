@@ -10,7 +10,7 @@ local Preload=SSCQuestPortraitPreload
 local list,panel,page,details,tree
 local treeRevision=-1
 local selectedQuestID
-local opened={ ["continent:1414"]=true,["continent:1415"]=true,["section:other"]=true }
+local opened={ ["location:kalimdor"]=true,["location:eastern_kingdoms"]=true,["section:other"]=true }
 local filter=""
 local searchClosed={}
 local onlyVoiceCache={}

@@ -3,7 +3,6 @@
 dofile("SoftSpoken/Modules/Stories/Data/Compendium.lua")
 dofile("SoftSpoken/Modules/Stories/Data/QuestText.lua")
 dofile("SoftSpoken/Modules/Stories/Data/TurtleQuestText.lua")
-dofile("SoftSpoken/Modules/Stories/Data/TurtleAreaMeta.lua")
 
 local function count(tbl)
     local n=0
@@ -13,7 +12,11 @@ end
 assert(count(SpokenQuestsCompendium.quests)==6646, "unexpected Compendium quest roster")
 assert(count(SpokenQuestsText)==4228, "unexpected retained Spoken dialogue roster")
 assert(count(SSCTurtleQuestText)==2593, "unexpected Turtle dialogue overlay roster")
-assert(count(SSCTurtleAreaMeta)==45, "unexpected Turtle area roster")
+local areas={}
+for _,quest in pairs(SpokenQuestsCompendium.quests) do
+    if quest.turtleArea then areas[quest.turtleArea]=true end
+end
+assert(count(areas)==45,"unexpected source area roster")
 assert(SpokenQuestsCompendium.quests[666], "Vanilla quest 666 lost")
 assert(SpokenQuestsCompendium.quests[676], "Vanilla quest 676 lost")
 assert(SpokenQuestsCompendium.quests[41797], "approved Turtle quest 41797 lost")
