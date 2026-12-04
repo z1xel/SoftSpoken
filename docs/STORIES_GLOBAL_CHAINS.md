@@ -1,0 +1,11 @@
+# S6 — global quest chains
+
+Base: a2a92c4307347dca56c6a8c8e7095f93add4c3fa (S5). S5 catalog/audio/module/migration checks passed and its offline inventory fix passed Location Generation.
+
+The imported prev field remains the only source of chain edges. The global index is independent of geographical assignments and character restrictions. A known predecessor component has one stable root ID, with deterministic depth-first branch order (quest ID tie-break). Missing predecessor references are retained as incomplete, without merging unrelated roots or fabricating quests. Cycles use a deterministic minimum-ID root and bounded traversal; real edges remain available for auditing. Public GetQuestChain returns fresh structural member records, including predecessor, missing predecessor, depth and branch count. Standalone quests return nil. The index is in-memory, refreshed on tree builds or corpus replacement; nothing is saved.
+
+Geographical groupings retain only their directly assigned quests, with global chain identity and ordering for local chain groups. The selected quest's clickable subtitle offers View chain, switching the existing virtualized list to all eligible members across locations and sorts. Back to locations restores the geographic browser; the chain header can collapse. Linear quests remain aligned and visible branch ancestors add bounded indentation. No additional quest instances are inserted into the geographical tree or completion counters.
+
+The chain view honors current race/class membership, discovered-only, voiced-only, search and unlock restrictions; selection rechecks visibility and discovery instead of trusting a row's lock flag. Locked/filtered quests never gain access to text/audio through chain navigation. No quest dialogue, source data, registry, or persistence changes. Three existing missing predecessor references remain unresolved; no source correction is inferred.
+
+The new regression audits every shipped prev link, verifies missing links, branch ordering, global identity, cycles, cross-location membership and uses the real QuestsTab adapter with mocked UI controls to exercise navigation and filters. Live client visual validation remains separate.

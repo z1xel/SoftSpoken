@@ -8,6 +8,7 @@ on:
       - "SoftSpoken/Compendium/UI/**"
       - "tests/catalog_release_gate.lua"
       - "tests/stories_registry_octo.lua"
+      - "tests/stories_global_chains.lua"
       - "tests/compendium_pvp_categories.lua"
       - "SoftSpoken/Locations/**"
       - ".github/workflows/catalog-release-regression.yml"
@@ -18,6 +19,7 @@ on:
       - "SoftSpoken/Compendium/UI/**"
       - "tests/catalog_release_gate.lua"
       - "tests/stories_registry_octo.lua"
+      - "tests/stories_global_chains.lua"
       - "tests/compendium_pvp_categories.lua"
       - "SoftSpoken/Locations/**"
       - ".github/workflows/catalog-release-regression.yml"
@@ -47,3 +49,4 @@ jobs:
           lua5.1 tests/catalog_release_gate.lua
           lua5.1 tests/compendium_pvp_categories.lua
           lua5.1 tests/stories_registry_octo.lua
+          lua5.1 tests/stories_global_chains.lua

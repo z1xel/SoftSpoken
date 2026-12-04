@@ -63,41 +63,98 @@ function QuestCatalog:Title(id,request)
     return QuestState:Title(id,entry and entry[1],request or (not entry and QuestState:IsSeen(id)))
 end
 function QuestCatalog:SortName(sort) return SortName(sort) end
-local following,firstOf,stepsOf
-local function Prev(id)
-    local quest=Raw().quests[id]
-    local prev=quest and quest.prev
-    return prev and Raw().quests[prev] and prev or nil
-end
-local function Following(id)
-    if not following then
-        following={}
-        for after,quest in pairs(Raw().quests) do
-            if quest.prev then
-                following[quest.prev]=following[quest.prev] or {}
-                table.insert(following[quest.prev],after)
+-- Global predecessor forest. One component per known chain, independent
+-- of geography, filters and the character's race/class. Missing parents
+-- remain unresolved; do not merge quests through an absent record.
+local chainIndex,chainCorpus
+local function BuildChainIndex()
+    local quests=Raw().quests
+    local previous,following,rootOf,cycles={},{},{},{}
+    local ids={}
+    for id,quest in pairs(quests) do
+        table.insert(ids,id)
+        if quest.prev and quests[quest.prev] then
+            previous[id]=quest.prev
+            following[quest.prev]=following[quest.prev] or {}
+            table.insert(following[quest.prev],id)
+        end
+    end
+    table.sort(ids)
+    for _,children in pairs(following) do table.sort(children) end
+    -- Memoized parent walks; choose the smallest cycle member as the
+    -- stable root if malformed input ever introduces a cycle.
+    for _,id in ipairs(ids) do
+        if not rootOf[id] then
+            local path,positions={},{}
+            local at=id
+            while at and not rootOf[at] and not positions[at] do
+                table.insert(path,at);positions[at]=table.getn(path)
+                at=previous[at]
+            end
+            local root
+            if at and rootOf[at] then root=rootOf[at]
+            elseif at then
+                root=at
+                for i=positions[at],table.getn(path) do
+                    if path[i]<root then root=path[i] end
+                end
+                cycles[root]=true
+            else root=path[table.getn(path)] end
+            for _,member in ipairs(path) do rootOf[member]=root end
+        end
+    end
+    local index={byQuest={},groups={}}
+    for _,id in ipairs(ids) do
+        local root=rootOf[id]
+        local group=index.groups[root]
+        if not group then
+            group={id=root,cycle=cycles[root] or false,members={},byID={}}
+            index.groups[root]=group
+        end
+        index.byQuest[id]=group
+    end
+    -- Iterative depth-first traversal keeps each branch together, preserves
+    -- prerequisite ordering, and terminates on malformed cycles. The real
+    -- predecessor edge is retained even when the cycle root breaks a walk.
+    for root,group in pairs(index.groups) do
+        local stack={{id=root,depth=0}}
+        local visited={}
+        while table.getn(stack)>0 do
+            local item=table.remove(stack)
+            local id=item.id
+            if not visited[id] then
+                visited[id]=true
+                local rawPrev=quests[id].prev
+                local children=following[id] or {}
+                local member={id=id,depth=item.depth,previousID=previous[id],
+                    missingPreviousID=rawPrev and not previous[id] and rawPrev or nil,
+                    branchCount=table.getn(children),order=table.getn(group.members)+1}
+                group.byID[id]=member
+                table.insert(group.members,member)
+                for i=table.getn(children),1,-1 do
+                    if not visited[children[i]] then
+                        table.insert(stack,{id=children[i],depth=item.depth+1})
+                    end
+                end
             end
         end
-        for _,ids in pairs(following) do table.sort(ids) end
     end
-    return following[id]
+    chainIndex,chainCorpus=index,quests
+    return index
 end
-local function First(id)
-    if not firstOf then firstOf,stepsOf={},{} end
-    if firstOf[id] then return firstOf[id],stepsOf[id] end
-    local at,steps,seen=id,0,{[id]=true}
-    while Prev(at) and not seen[Prev(at)] do
-        at=Prev(at);seen[at]=true;steps=steps+1
+local function Chains()
+    if not chainIndex or chainCorpus~=Raw().quests then return BuildChainIndex() end
+    return chainIndex
+end
+local function ChainOf(id)
+    local group=Chains().byQuest[id]
+    if group and (table.getn(group.members)>1 or group.members[1].missingPreviousID or group.cycle) then
+        return group
     end
-    firstOf[id],stepsOf[id]=at,steps
-    return at,steps
 end
-local function InOrder(ids)
+local function InOrder(ids,group)
     table.sort(ids,function(a,b)
-        local _,sa=First(a)
-        local _,sb=First(b)
-        if sa~=sb then return sa<sb end
-        return a<b
+        return group.byID[a].order<group.byID[b].order
     end)
     return ids
 end
@@ -107,6 +164,20 @@ local function ChainName(first)
     if type(name)=="number" and Raw().quests[name] then return QuestCatalog:Title(name) end
     if type(name)=="table" then return name[GetLocale and GetLocale() or "enUS"] or name[1] end
     return QuestCatalog:Title(first)
+end
+-- Fresh public chain metadata. The structural graph may include members
+-- excluded from the current character's tree; callers must apply their
+-- own visibility/unlock policy before presenting or opening a quest.
+function QuestCatalog:GetQuestChain(questID)
+    local group=ChainOf(questID)
+    if not group then return nil end
+    local result={id=group.id,cycle=group.cycle,members={}}
+    for _,member in ipairs(group.members) do
+        table.insert(result.members,{id=member.id,depth=member.depth,
+            previousID=member.previousID,missingPreviousID=member.missingPreviousID,
+            branchCount=member.branchCount})
+    end
+    return result
 end
 local function Node(key,label,kind)
     return {key=key,label=label,kind=kind,children={},ids={},leaf=false}
@@ -120,18 +191,20 @@ end
 local function MakeLeaves(group,ids)
     local chains,singles={},{}
     for _,id in ipairs(ids) do
-        if Prev(id) or Following(id) then
-            local first=First(id)
-            chains[first]=chains[first] or {}
-            table.insert(chains[first],id)
+        local global=ChainOf(id)
+        if global then
+            chains[global.id]=chains[global.id] or {}
+            table.insert(chains[global.id],id)
         else
             table.insert(singles,id)
         end
     end
     for first,members in pairs(chains) do
         if table.getn(members)>1 then
+            local global=assert(ChainOf(first))
             local chain=Attach(group,Node(group.key..":chain:"..first,ChainName(first),"chain"))
-            chain.ids=InOrder(members)
+            chain.chainID=first
+            chain.ids=InOrder(members,global)
             for _,id in ipairs(chain.ids) do
                 local leaf=Attach(chain,Node("q:"..id,QuestCatalog:Title(id),"quest"))
                 leaf.id=id;leaf.leaf=true
@@ -516,6 +589,8 @@ local function BuildGeography(root,r,graph)
 end
 
 function QuestCatalog:BuildTree()
+    -- Refresh when source data changes in-place as well as on table swaps.
+    BuildChainIndex()
     local all,sorts,unknown={},{},{}
     local r=Registry()
     local graph=CanonicalGeography(r)

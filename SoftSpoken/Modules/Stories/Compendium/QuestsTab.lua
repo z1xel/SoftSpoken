@@ -10,6 +10,7 @@ local Preload=SSCQuestPortraitPreload
 local list,panel,page,details,tree
 local treeRevision=-1
 local selectedQuestID
+local chainView,chainExpanded
 local opened={ ["location:kalimdor"]=true,["location:eastern_kingdoms"]=true,["section:other"]=true }
 local filter=""
 local searchClosed={}
@@ -120,9 +121,58 @@ local function AddRow(rows,node,depth,forceMatch)
         for _,child in ipairs(node.children) do AddRow(rows,child,depth+1,all) end
     end
 end
+-- Contextual chain browser reuses the virtual list, not the geography
+-- tree. All counters remain local to this view; journal totals are unchanged.
+local function ChainRows(roots)
+    local chain=selectedQuestID and QuestCatalog:GetQuestChain(selectedQuestID)
+    if not chain or chain.id~=chainView then return nil end
+    local rows={{kind="section",key="chain:back",label="Back to locations",chainBack=true}}
+    local members,byID={},{}
+    local found,completed=0,0
+    -- Filter by actual current tree membership first (race/class gates),
+    -- then the same discovery/voice filters as geographic browsing.
+    for _,member in ipairs(chain.members) do
+        if roots.idSet[member.id] and IsVisible(member.id) and Match(QuestCatalog:Title(member.id)) then
+            table.insert(members,member)
+            byID[member.id]=member
+            if QuestState:IsSeen(member.id) then found=found+1 end
+            if QuestState:IsCompleted(member.id) then completed=completed+1 end
+        end
+    end
+    local total=table.getn(members)
+    local label="Quest chain"
+    -- Disclose incomplete source linkage only for visible members.
+    for _,member in ipairs(members) do
+        if member.missingPreviousID then label="Quest chain (incomplete)";break end
+    end
+    if chain.cycle then label="Quest chain (cyclic source)" end
+    table.insert(rows,{kind="chain",key="chain:view:"..chain.id,label=label,
+        open=chainExpanded,chainToggle=true,total=total,count=completed,found=found})
+    if chainExpanded then
+        -- Indent only visible branching ancestors, not the length of a
+        -- linear chain. Hidden members do not leak their titles or IDs.
+        local depths={}
+        for _,member in ipairs(members) do
+            local prior=byID[member.previousID]
+            local depth=prior and (depths[prior.id] or 0) or 0
+            if prior and prior.branchCount>1 then depth=math.min(3,depth+1) end
+            depths[member.id]=depth
+            table.insert(rows,{kind="quest",leaf=true,id=member.id,depth=1+depth,
+                label=QuestCatalog:Title(member.id),
+                locked=not QuestState:IsSeen(member.id) and not Settings("unlock"),
+                missing=not QuestState:IsSeen(member.id),chainMember=true})
+        end
+    end
+    return rows
+end
 function QuestsTab:BuildRows()
     local roots=EnsureCatalog()
     if not roots then return {} end
+    if chainView then
+        local rows=ChainRows(roots)
+        if rows then return rows end
+        chainView=nil
+    end
     local rows={}
     for _,node in ipairs(roots.children) do AddRow(rows,node,0,false) end
     return rows
@@ -141,8 +191,15 @@ local function PageEntry()
     local title=QuestCatalog:Title(selectedQuestID,true)
     local status=Status(selectedQuestID)
     local place=QuestCatalog:GeographyLabel(selectedQuestID)
-    return {title=title,subtitle=place.."  ·  "..status,key="quest:"..selectedQuestID,
-        text=""}
+    local subtitle=place.."  ·  "..status
+    local chain=QuestCatalog:GetQuestChain(selectedQuestID)
+    local onSubtitle
+    if chain then
+        subtitle=subtitle..(chainView and "  ·  Back to locations" or "  ·  View chain")
+        onSubtitle=function() QuestsTab:ToggleChainView() end
+    end
+    return {title=title,subtitle=subtitle,key="quest:"..selectedQuestID,
+        onSubtitle=onSubtitle,text=""}
 end
 function QuestsTab:Refresh()
     if not list then return end
@@ -150,6 +207,7 @@ function QuestsTab:Refresh()
     -- previously selected undiscovered quest's detail page.
     if selectedQuestID and not QuestState:IsSeen(selectedQuestID) and not Settings("unlock") then
         selectedQuestID=nil
+        chainView=nil
     end
     -- Selected quest first; visible-row work starts only after the list redraw.
     if Preload then
@@ -167,9 +225,31 @@ function QuestsTab:Refresh()
         if details then details:Show(selectedQuestID) end
     end
 end
+function QuestsTab:ToggleChainView()
+    if chainView then chainView=nil
+    else
+        local chain=selectedQuestID and QuestCatalog:GetQuestChain(selectedQuestID)
+        if not chain then return end
+        chainView=chain.id
+        chainExpanded=true
+    end
+    filter="";searchClosed={}
+    if list and list.ClearSearch then list:ClearSearch() end
+    self:Refresh()
+    if list then
+        if chainView and list.ScrollToSelection then list:ScrollToSelection()
+        elseif list.ScrollTo then list:ScrollTo(0) end
+    end
+end
 function QuestsTab:Select(item)
+    if item.chainBack then self:ToggleChainView();return end
+    if item.chainToggle then
+        chainExpanded=not chainExpanded;self:Refresh();return
+    end
     if item.leaf then
-        if item.locked then return end
+        local roots=EnsureCatalog()
+        if item.locked or not roots or not roots.idSet[item.id] or not IsVisible(item.id) or
+            (not QuestState:IsSeen(item.id) and not Settings("unlock")) then return end
         selectedQuestID=item.id
     else
         if filter~="" then
@@ -241,7 +321,7 @@ if Compendium and Compendium.Register and not Compendium:Tab("quests") then
         onHide=function() if Preload then Preload:Stop() end end,
         -- A second click on the currently selected tab returns to its landing
         -- page; switching away and back never clears the current quest.
-        onReselect=function() selectedQuestID=nil;QuestsTab:Refresh() end,
+        onReselect=function() selectedQuestID=nil;chainView=nil;QuestsTab:Refresh() end,
         -- The Quests module switch governs both audio and its Compendium page.
         -- Gossip has its own independent narration switch.
         enabled=function() return Spoken and Spoken.IsPartOn and Spoken:IsPartOn("quests") end,
