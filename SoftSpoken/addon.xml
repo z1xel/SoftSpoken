@@ -5,6 +5,7 @@
     <Include file="Locations\G5Geography.lua"/>
     <Include file="Locations\InstanceExteriors.lua"/>
     <Include file="Locations\InstanceEntrances.lua"/>
+    <Include file="Locations\RegionalContainment.lua"/>
     <Include file="Locations\Registry.lua"/>
     <Include file="Locations\History.lua"/>
     <Include file="UpgradeGuard.lua"/>

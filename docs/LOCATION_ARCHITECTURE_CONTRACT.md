@@ -150,6 +150,8 @@ Locations:ResolveLegacyPlace(mapID, areaKey)       -- id, status, candidates?
 Locations:GetParent(locationID)                    -- id or nil
 Locations:GetChildren(locationID)                  -- ordered ID array
 Locations:GetAncestors(locationID)                 -- nearest first, primary chain
+Locations:GetContainingLocations(locationID)       -- all physical containers (parent + within closure)
+Locations:GetContinents(locationID)                -- all containing continents; no entrance/association traversal
 Locations:GetRelations(locationID, relation)       -- ordered ID array
 Locations:GetMaps(locationID)                     -- qualified representations
 Locations:GetName(locationID, locale)              -- preferred name or fallback

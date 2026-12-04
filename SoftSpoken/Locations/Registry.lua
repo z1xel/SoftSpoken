@@ -318,6 +318,38 @@ function Registry:GetAncestors(id)
     return result
 end
 
+-- Complete physical containment closure, including explicit cross-boundary
+-- membership. Unlike GetAncestors, this does not select a navigation path.
+-- Never traverse association, entrance, or exterior links here.
+function Registry:GetContainingLocations(id)
+    id=self:ResolveCanonical(id)
+    if not id then return {} end
+    local seen={}
+    local function Walk(key)
+        if seen[key] then return end
+        seen[key]=true
+        local parent=self.entities[key].parent
+        if parent then Walk(parent) end
+        for _,region in ipairs((self.relations[key] or EMPTY).within or EMPTY) do Walk(region) end
+    end
+    Walk(id)
+    seen[id]=nil
+    return Ordered(seen)
+end
+
+-- Return every physically containing continent, including self if it is
+-- a continent. No arbitrary choice for ambiguous or unlocated places.
+function Registry:GetContinents(id)
+    id=self:ResolveCanonical(id)
+    if not id then return {} end
+    if self.entities[id].kind=="continent" then return {id} end
+    local result={}
+    for _,region in ipairs(self:GetContainingLocations(id)) do
+        if self.entities[region].kind=="continent" then table.insert(result,region) end
+    end
+    return result
+end
+
 function Registry:GetRelations(id,relation)
     id=self:ResolveCanonical(id)
     return id and (self.relations[id] or EMPTY)[relation] or EMPTY
