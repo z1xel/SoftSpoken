@@ -14,56 +14,23 @@ local specialNames={winterveil="Winter Veil",hallowsend="Hallow's End",loveisint
     -- Turtle reuses retired sort IDs for unrelated quests; do NOT display
     -- misleading old Vanilla dungeon labels for these nonmatching categories.
     [21]="Legacy category 21",[241]="Legacy category 241",[374]="Turtle category 374"}
-local raceBits={[95]=32,[96]=33}
--- Stock 1.12 UnitRace/UnitClass commonly return only localized/token names;
--- modern ClassicAPI may provide numeric IDs. Handle either without guessing
--- IDs for Turtle-exclusive races that this client does not report numerically.
-local raceIDs={Human=1,Orc=2,Dwarf=3,NightElf=4,Scourge=5,Undead=5,
-    Tauren=6,Gnome=7,Troll=8}
-local classIDs={WARRIOR=1,PALADIN=2,HUNTER=3,ROGUE=4,PRIEST=5,
-    SHAMAN=7,MAGE=8,WARLOCK=9,DRUID=11}
--- Upstream's arithmetic race/class-mask check (avoids 32-bit bitwise truncation).
-local function Has(mask,id,bits)
-    if not id or id<1 then return true end
-    return math.floor(mask / (2 ^ (bits and bits[id] or id-1))) % 2 == 1
-end
-local function Allowed(quest)
-    if quest.races then
-        local _,raceToken,race=UnitRace("player")
-        race=race or raceIDs[raceToken]
-        if not Has(quest.races,race,raceBits) then return false end
-    end
-    if quest.classes then
-        local _,classToken,class=UnitClass("player")
-        class=class or classIDs[classToken]
-        if not Has(quest.classes,class) then return false end
-    end
-    return true
-end
 local function SectionOf(sort)
     for _,section in ipairs(sections) do
         if section.sorts and section.sorts[sort] then return section.key end
     end
     return "other"
 end
-local emptyCorpus={quests={},sorts={}}
-local function Raw()
-    local corpus=_G.SpokenQuestsCompendium
-    if corpus and type(corpus.quests)=="table" then return corpus end
-    return emptyCorpus
-end
+local Entities=assert(SSCQuestEntities,"QuestEntities must load before QuestCatalog")
 local function SortName(sort)
     if specialNames[sort] then return specialNames[sort] end
-    local raw=Raw().sorts and Raw().sorts[sort]
-    if raw then return raw[GetLocale and GetLocale() or "enUS"] or raw[1] end
-    return tostring(sort)
+    return Entities:SourceSortName(sort,GetLocale and GetLocale() or "enUS") or tostring(sort)
 end
 function QuestCatalog:Entry(id)
-    return Raw().quests and Raw().quests[id] or nil
+    return Entities:Get(id)
 end
 function QuestCatalog:Title(id,request)
-    local entry=self:Entry(id)
-    return QuestState:Title(id,entry and entry[1],request or (not entry and QuestState:IsSeen(id)))
+    local title=Entities:BaseTitle(id)
+    return QuestState:Title(id,title,request or (not Entities:Exists(id) and QuestState:IsSeen(id)))
 end
 function QuestCatalog:SortName(sort) return SortName(sort) end
 -- Global predecessor forest. One component per known chain, independent
@@ -71,15 +38,15 @@ function QuestCatalog:SortName(sort) return SortName(sort) end
 -- remain unresolved; do not merge quests through an absent record.
 local chainIndex,chainCorpus
 local function BuildChainIndex()
-    local quests=Raw().quests
-    local previous,following,rootOf,cycles={},{},{},{}
+    local previous,following,rootOf,cycles,rawPrevious={},{},{},{},{}
     local ids={}
-    for id,quest in pairs(quests) do
+    for id,quest in Entities:Each() do
         table.insert(ids,id)
-        if quest.prev and quests[quest.prev] then
-            previous[id]=quest.prev
-            following[quest.prev]=following[quest.prev] or {}
-            table.insert(following[quest.prev],id)
+        rawPrevious[id]=quest.previousID
+        if quest.previousID and Entities:Exists(quest.previousID) then
+            previous[id]=quest.previousID
+            following[quest.previousID]=following[quest.previousID] or {}
+            table.insert(following[quest.previousID],id)
         end
     end
     table.sort(ids)
@@ -127,7 +94,7 @@ local function BuildChainIndex()
             local id=item.id
             if not visited[id] then
                 visited[id]=true
-                local rawPrev=quests[id].prev
+                local rawPrev=rawPrevious[id]
                 local children=following[id] or {}
                 local member={id=id,depth=item.depth,previousID=previous[id],
                     missingPreviousID=rawPrev and not previous[id] and rawPrev or nil,
@@ -142,11 +109,11 @@ local function BuildChainIndex()
             end
         end
     end
-    chainIndex,chainCorpus=index,quests
+    chainIndex,chainCorpus=index,Entities:SourceToken()
     return index
 end
 local function Chains()
-    if not chainIndex or chainCorpus~=Raw().quests then return BuildChainIndex() end
+    if not chainIndex or chainCorpus~=Entities:SourceToken() then return BuildChainIndex() end
     return chainIndex
 end
 local function ChainOf(id)
@@ -162,10 +129,10 @@ local function InOrder(ids,group)
     return ids
 end
 local function ChainName(first)
-    local entry=Raw().quests[first]
-    local name=entry and entry.name
-    if type(name)=="number" and Raw().quests[name] then return QuestCatalog:Title(name) end
-    if type(name)=="table" then return name[GetLocale and GetLocale() or "enUS"] or name[1] end
+    local entry=Entities:Get(first)
+    local label=entry and entry.chainLabel
+    if label and label.questID and Entities:Exists(label.questID) then return QuestCatalog:Title(label.questID) end
+    if label and label.names then return label.names[GetLocale and GetLocale() or "enUS"] or label.names[1] end
     return QuestCatalog:Title(first)
 end
 -- Fresh public chain metadata. The structural graph may include members
@@ -244,94 +211,13 @@ local function SortedKeys(t, names)
     end)
     return keys
 end
--- The three quest geography fields belong to three pinned CONTENT scopes.
--- A Tortoise snapshot AreaTable number is not automatically an Octo AreaTable
--- number; a quest sort is never geographical. Explicit source filing
--- references remain provenance, not containment assertions.
-local function Registry()
-    local r=SpokenEnv and SpokenEnv.Locations
-    if r and r:IsReady() then return r end
-end
-local function Locale() return GetLocale and GetLocale() or "enUS" end
--- Source namespaces are fixed by the imported field, never inferred from
--- the numeric value. Keep unresolved references explicit and retryable.
-local sourceTypes={
-    zones={namespace="upstreamUiMap",scope="spoken_classic"},
-    dungeon={namespace="instanceMap",scope="vanilla_instance_catalog"},
-    turtleArea={namespace="areaTable",scope="tortoise_snapshot"},
-}
-local function ResolveReference(r,field,value)
-    local source=sourceTypes[field]
-    local id,status
-    if type(value)~="number" then status="unknown"
-    elseif not r then status="unavailable"
-    else id,status=r:ResolveContentIdentifier(source.namespace,value,source.scope) end
-    return {field=field,namespace=source.namespace,scope=source.scope,value=value,
-            locationID=id,status=id and "resolved" or status or "unknown"}
-end
--- One description of an entity, regardless of its imported source.
--- A ready registry is authoritative, including unknown classifications.
--- Cache only inside a tree build; public assignment results stay fresh.
-local function DescribeLocation(r,id,cache)
-    if not r or not id then return nil end
-    if cache and cache[id] then return cache[id] end
-    local entity=r:Get(id)
-    if not entity then return nil end
-    local kind=entity.kind
-    local description={id=id,name=r:GetName(id,Locale()),kind=kind,
-        continents=r:GetContinents(id)}
-    if kind=="dungeon" or kind=="raid" then description.instanceType=kind end
-    if kind=="arena" or kind=="battleground" then description.iconType="pvp" end
-    if cache then cache[id]=description end
-    return description
-end
--- Canonical assignment model. Raw source IDs remain scoped provenance.
--- 'source' identifies the quest's catalogued place. 'context' is only a
--- source filing reference; it is NOT an objective, containment or entrance
--- assertion. 'provenance' preserves repeated and aliased source references.
--- A missing registry or unknown scoped ID never triggers native ID guessing.
-local function ReferenceKey(ref)
-    if not ref then return "" end
-    return ref.locationID or (ref.namespace..":"..ref.scope..":"..tostring(ref.value))
-end
-local function ResolveAssignments(entry,r,cache)
-    local result,byKey={},{}
-    if not entry then return result end
-    local function Add(source,context)
-        local key=ReferenceKey(source).."|"..ReferenceKey(context)
-        local evidence={source=source,context=context}
-        local prior=byKey[key]
-        if prior then
-            table.insert(prior.provenance,evidence)
-            return
-        end
-        local item={locationID=source.locationID,status=source.status,
-            contextLocationID=context and context.locationID,
-            source=source,context=context,provenance={evidence},
-            location=DescribeLocation(r,source.locationID,cache),
-            contextLocation=DescribeLocation(r,context and context.locationID,cache)}
-        byKey[key]=item
-        table.insert(result,item)
-    end
-    -- Preserve the imported catalog's existing field precedence. Only
-    -- the extraction of the source references depends on its format.
-    if type(entry.zones)=="table" and table.getn(entry.zones)>0 then
-        for _,value in ipairs(entry.zones) do
-            local zone=ResolveReference(r,"zones",value)
-            if entry.dungeon then Add(ResolveReference(r,"dungeon",entry.dungeon),zone)
-            else Add(zone) end
-        end
-    elseif type(entry.turtleArea)=="number" and entry.turtleArea>0 then
-        -- The old area parent was presentation metadata, not a field of
-        -- this quest. Keep only the actual source reference at runtime.
-        Add(ResolveReference(r,"turtleArea",entry.turtleArea))
-    end
-    return result
-end
-
+-- Canonical geographical queries live at the source adapter boundary.
+local function Registry() return Entities:Registry() end
+local DescribeLocation=Entities.DescribeLocation
+local ReferenceKey=Entities.ReferenceKey
 -- Public canonical assignments; no legacy numeric presentation projection.
 function QuestCatalog:GetLocationAssignments(questID)
-    return ResolveAssignments(self:Entry(questID),Registry())
+    return Entities:GetLocationAssignments(questID)
 end
 local function UnresolvedName(source)
     return "Unresolved "..source.field.." "..tostring(source.value)
@@ -344,7 +230,7 @@ function QuestCatalog:GeographyLabel(questID)
     end
     if table.getn(names)>0 then return table.concat(names,", ") end
     local entry=self:Entry(questID)
-    if entry and entry.sort then return SortName(entry.sort) end
+    if entry and entry.catalogue.sortID then return SortName(entry.catalogue.sortID) end
     return "Place unknown (Turtle/uncatalogued quest)"
 end
 
@@ -597,14 +483,14 @@ function QuestCatalog:BuildTree()
     local all,sorts,unknown={},{},{}
     local r=Registry()
     local graph=CanonicalGeography(r)
-    for id,entry in pairs(Raw().quests) do
-        if Allowed(entry) then
+    for id,entry in Entities:Each() do
+        if Entities:IsEligible(entry) then
             all[id]=true
-            local places=ResolveAssignments(entry,r,graph.descriptions)
+            local places=Entities.ResolveLocations(entry,r,graph.descriptions)
             if table.getn(places)>0 then
                 for _,place in ipairs(places) do graph:Add(place,id) end
-            elseif entry.sort then
-                AddTo(sorts,entry.sort,id)
+            elseif entry.catalogue.sortID then
+                AddTo(sorts,entry.catalogue.sortID,id)
             else
                 table.insert(unknown,id)
             end
@@ -612,7 +498,7 @@ function QuestCatalog:BuildTree()
     end
     -- Discovered custom quests absent from the shipped corpus still survive.
     for id in pairs(QuestState:SeenIDs()) do
-        if not all[id] and not Raw().quests[id] then
+        if not all[id] and not Entities:Exists(id) then
             all[id]=true
             table.insert(unknown,id)
         end

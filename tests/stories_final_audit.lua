@@ -16,6 +16,7 @@ SSCQuestState={SeenIDs=function() return {[99999999]=true} end,
     IsSeen=function(_,id) return id==99999999 end,
     Title=function(_,id,title) return title or tostring(id) end}
 dofile(P.."Data/Compendium.lua")
+dofile(P.."QuestEntities.lua")
 dofile(P.."Compendium/QuestCatalog.lua")
 local C=SSCQuestCatalog
 local quests=SpokenQuestsCompendium.quests

@@ -6,6 +6,7 @@ local QuestsTab=SSCQuestsTab
 local Compendium=SpokenCompendium
 local QuestState=SSCQuestState
 local QuestCatalog=SSCQuestCatalog
+local Entities=assert(SSCQuestEntities)
 local Preload=SSCQuestPortraitPreload
 local list,panel,page,details,tree
 local treeRevision=-1
@@ -36,25 +37,24 @@ local function Settings(key,value)
     return QuestState:Setting(key,value)
 end
 local function EnsureCatalog()
-    local raw=_G.SpokenQuestsCompendium
-    if not raw or type(raw.quests)~="table" then
+    local source=Entities:SourceToken()
+    if not source then
         QuestsTab.loadError="Quest catalog data is unavailable. Reinstall SoftSpoken."
         tree=nil;selectedQuestID=nil;chainView=nil
         return nil
     end
     QuestsTab.loadError=nil
-    local registry=SpokenEnv and SpokenEnv.Locations
-    if registry and not registry:IsReady() then registry=nil end
+    local registry=Entities:Registry()
     local locale=GetLocale and GetLocale() or "enUS"
     local _,raceToken,raceID=UnitRace("player")
     local _,classToken,classID=UnitClass("player")
     local character=tostring(raceID or raceToken)..":"..tostring(classID or classToken)
     if not tree or treeRevision~=QuestState.revision or treeRegistry~=registry or
-       treeCorpus~=raw.quests or treeLocale~=locale or treeCharacter~=character then
+       treeCorpus~=source or treeLocale~=locale or treeCharacter~=character then
         local before=QuestState.revision
         -- Corpus replacement can retain a removed quest as journal-only
         -- history. Do not keep a detail selection from the old corpus.
-        if treeCorpus and treeCorpus~=raw.quests then
+        if treeCorpus and treeCorpus~=source then
             selectedQuestID=nil;chainView=nil
         end
         tree=QuestCatalog:BuildTree()
@@ -62,7 +62,7 @@ local function EnsureCatalog()
         -- Rebuild only if seeding actually changed the journal.
         if before~=QuestState.revision then tree=QuestCatalog:BuildTree() end
         treeRevision=QuestState.revision
-        treeRegistry,treeCorpus,treeLocale,treeCharacter=registry,raw.quests,locale,character
+        treeRegistry,treeCorpus,treeLocale,treeCharacter=registry,source,locale,character
         if selectedQuestID and not tree.idSet[selectedQuestID] then
             selectedQuestID=nil;chainView=nil
         end

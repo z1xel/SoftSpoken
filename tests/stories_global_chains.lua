@@ -12,6 +12,7 @@ SSCQuestState={revision=0,SeenIDs=function() return seen end,
     IsActive=function() return false end,SeedActive=function() end,ReadLog=function() end,
     Setting=function(_,key,value) if value~=nil then settings[key]=value end;return settings[key] end}
 dofile(P.."Data/Compendium.lua")
+dofile(P.."QuestEntities.lua")
 dofile(P.."Compendium/QuestCatalog.lua")
 local C=SSCQuestCatalog
 local quests=SpokenQuestsCompendium.quests

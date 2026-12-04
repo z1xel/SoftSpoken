@@ -19,6 +19,7 @@ SpokenQuestsCompendium={quests={
     [6]={"Sunnyglade Valley",turtleArea=5023},
     [7]={"Other Turtle area",turtleArea=5024},
 },sorts={}}
+dofile("SoftSpoken/Modules/Stories/QuestEntities.lua")
 dofile("SoftSpoken/Modules/Stories/Compendium/QuestCatalog.lua")
 local tree=SSCQuestCatalog:BuildTree()
 eq(tree.total,7)

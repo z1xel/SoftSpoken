@@ -10,6 +10,7 @@ on:
       - "tests/stories_registry_octo.lua"
       - "tests/stories_global_chains.lua"
       - "tests/stories_final_audit.lua"
+      - "tests/stories_quest_entities.lua"
       - "tests/compendium_startup_gate.lua"
       - "tests/compendium_pvp_categories.lua"
       - "SoftSpoken/Locations/**"
@@ -23,6 +24,7 @@ on:
       - "tests/stories_registry_octo.lua"
       - "tests/stories_global_chains.lua"
       - "tests/stories_final_audit.lua"
+      - "tests/stories_quest_entities.lua"
       - "tests/compendium_startup_gate.lua"
       - "tests/compendium_pvp_categories.lua"
       - "SoftSpoken/Locations/**"
@@ -46,6 +48,7 @@ jobs:
           luac5.1 -p SoftSpoken/Modules/Stories/Data/Compendium.lua
           luac5.1 -p SoftSpoken/Modules/Stories/Data/QuestText.lua
           luac5.1 -p SoftSpoken/Modules/Stories/Data/TurtleQuestText.lua
+          luac5.1 -p SoftSpoken/Modules/Stories/QuestEntities.lua
           luac5.1 -p SoftSpoken/Modules/Stories/Compendium/QuestCatalog.lua
           luac5.1 -p SoftSpoken/Compendium/UI/DungeonNames.lua
       - name: Validate roster, speaker data associations and stage overlays
@@ -55,4 +58,5 @@ jobs:
           lua5.1 tests/stories_registry_octo.lua
           lua5.1 tests/stories_global_chains.lua
           lua5.1 tests/stories_final_audit.lua
+          lua5.1 tests/stories_quest_entities.lua
           lua5.1 tests/compendium_startup_gate.lua
