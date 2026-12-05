@@ -21,12 +21,7 @@ end
 
 local function CreatureFromGUID(guid)
     if type(guid) ~= "string" or guid == "" then return nil end
-    local api = C_CreatureInfo
-    local id = api and PositiveID(SafeCall(api.GetCreatureID, guid))
-    if id then return id end
-    if Utils and type(Utils.GetCreatureIDFromGUID) == "function" then
-        return PositiveID(SafeCall(Utils.GetCreatureIDFromGUID, Utils, guid))
-    end
+    return PositiveID(SafeCall(Utils.GetCreatureIDFromGUID, Utils, guid))
 end
 
 local function GUIDKind(guid)
@@ -106,9 +101,8 @@ function SpeakerResolver:Name(kind, id, fallback, locale)
     return fallback
 end
 
--- Resolve a clip with an actual speaker GUID before the quest's indexed speaker.
--- An explicit object/item always remains faceless. The name-only fallback is
--- limited to the interacting "npc" unit, never an unrelated "target".
+-- Captured identity wins. Offline clips may still carry a static GUID
+-- or use the quest's indexed speaker. Never identify a queued line by name.
 function SpeakerResolver:ForSound(soundData)
     if type(soundData) ~= "table" then return nil end
 
@@ -130,26 +124,13 @@ function SpeakerResolver:ForSound(soundData)
         return nil
     end
 
-    -- Compatibility for older clips and non-live producers. New live clips
-    -- use the captured speaker above and do not carry a portrait-only GUID.
-    for _, guid in ipairs({ soundData.portraitGUID or false, soundData.unitGUID or false }) do
-        if type(guid) == "string" and guid ~= "" then
-            local kind = GUIDKind(guid)
-            if kind == Enums.GUID.Item or kind == Enums.GUID.GameObject then
-                return kind, nil
-            end
-            local creatureID = CreatureFromGUID(guid)
-            if creatureID then return Enums.GUID.Creature, creatureID end
-        end
+    local guid = soundData.unitGUID
+    if type(guid) == "string" and guid ~= "" then
+        local kind = GUIDKind(guid)
+        if kind == Enums.GUID.Item or kind == Enums.GUID.GameObject then return kind, nil end
+        local creatureID = CreatureFromGUID(guid)
+        if creatureID then return Enums.GUID.Creature, creatureID end
     end
-
     if indexedKind then return indexedKind, indexedID end
 
-    if type(soundData.name) ~= "string" or soundData.name == "" or
-       type(UnitName) ~= "function" or type(UnitGUID) ~= "function" then return nil end
-    local name = SafeCall(UnitName, "npc")
-    if name ~= soundData.name then return nil end
-    local liveGUID = SafeCall(UnitGUID, "npc")
-    local creatureID = CreatureFromGUID(liveGUID)
-    if creatureID then return Enums.GUID.Creature, creatureID end
 end
