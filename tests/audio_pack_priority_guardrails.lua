@@ -287,6 +287,9 @@ VoiceOver.Utils.GetIDFromGUID = function(_, guid)
     if guid == objectGUID then return 42 end
     return 2 -- deliberately differs from the live creature template
 end
+VoiceOver.Utils.GetCreatureIDFromGUID = function(_, guid)
+    return VoiceOver.C_CreatureInfo.GetCreatureID(guid)
+end
 VoiceOver.C_CreatureInfo = {GetCreatureID = function(guid)
     if guid == npcGUID or guid == questGUID then return 4947 end
 end}
@@ -435,22 +438,20 @@ for _, invalid in ipairs({
     {panelType=1, questID="1220"}, {panelType=99, questID=1220},
 }) do
     dialog = invalid
-    expect(stories:DialogQuestID("QUEST_DETAIL"), 777)
+    expect(stories:DialogQuestID("QUEST_DETAIL"), 0)
 end
 dialog = nil
-expect(stories:DialogQuestID("QUEST_DETAIL"), 777)
+expect(stories:DialogQuestID("QUEST_DETAIL"), 0)
 nativeError = true
-expect(stories:DialogQuestID("QUEST_DETAIL"), 777)
+expect(stories:DialogQuestID("QUEST_DETAIL"), 0)
 nativeError = false
 VoiceOver.C_QuestLog = nil
-expect(stories:DialogQuestID("QUEST_DETAIL"), 777)
-expect(legacyCalls, 10)
-expect(noted, 10)
-legacyID = 0
-expect(stories:DialogQuestID("QUEST_DETAIL"), 888)
-expect(fuzzyCalls, 1)
+expect(stories:DialogQuestID("QUEST_DETAIL"), 0)
+expect(legacyCalls, 0)
+expect(noted, 0)
+expect(fuzzyCalls, 0)
 modules.GetQuestID, modules.PrepareSound = originalGetQuestID, originalPrepareSound
-print("PASS: native quest identity, live speaker template and sex, source types, gossip and deferred playback, legacy fallback")
+print("PASS: native quest identity, live speaker template and sex, source types, gossip and deferred playback, no legacy inference")
 
 -- C4: casting assignments may differ by language and by pack build.
 -- Each language tries its own sex variant, then giver, then base line.
