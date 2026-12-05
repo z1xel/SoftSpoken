@@ -241,3 +241,108 @@ assert(modules:ResolveSoundFile(german))
 assert(german.language=="deDE" and german.length==20)
 assert(native.QuestIDLookup==nil and native.SoundLengthLookupByFileName==nil)
 print("PASS: native v2 registration, title/giver/gossip resolution, body and player-gender selection, follow-up, legacy and language fallback")
+
+
+-- C1: exercise the real quest runtime against the native ClassicAPI contract.
+-- Keep the speaker path unchanged and count legacy identity calls explicitly.
+local dialog, nativeCalls, legacyCalls, noted, fuzzyCalls = nil, 0, 0, 0, 0
+local legacyID, nativeError = 777, false
+VoiceOver.C_QuestLog = {
+    GetQuestDialogInfo = function()
+        nativeCalls = nativeCalls + 1
+        if nativeError then error("native accessor unavailable") end
+        return dialog
+    end,
+}
+VoiceOver.GetTitleText = function() return "Legacy title" end
+VoiceOver.GetQuestID = function()
+    legacyCalls = legacyCalls + 1
+    return legacyID
+end
+VoiceOver.NotSecret = function(value) return value end
+VoiceOver.LibStub = function()
+    return {
+        GetAddon = function() end,
+        NewAddon = function() return {} end,
+    }
+end
+Enums.GossipFrequency = {OncePerNPC = 1}
+Enums.GUID.CanHaveID = function(_, kind) return kind == Enums.GUID.Creature end
+VoiceOver.Utils.GetNPCName = function() return "Lieutenant" end
+VoiceOver.Utils.GetNPCGUID = function() return "guid" end
+VoiceOver.Utils.IsNPCObjectOrItem = function() return false end
+VoiceOver.Debug = {Record = function() end}
+local queued
+VoiceOver.StoriesNarrator = {Enqueue = function(_, data) queued = data end}
+local originalGetQuestID, originalPrepareSound = modules.GetQuestID, modules.PrepareSound
+modules.GetQuestID = function()
+    fuzzyCalls = fuzzyCalls + 1
+    return 888
+end
+modules.PrepareSound = function() return true end
+GetQuestText = function() return "Legacy details" end
+GetProgressText = function() return "Legacy progress" end
+GetRewardText = function() return "Legacy reward" end
+
+dofile("SoftSpoken/Modules/Stories/QuestRuntime.lua")
+local stories = VoiceOver.StoriesAddon
+stories.NoteLegacyQuestEvent = function(_, stage, text)
+    noted = noted + 1
+    assert(type(stage) == "string" and type(text) == "string")
+end
+stories.db = {profile = {Audio = {ReadAfterClose = false}}}
+
+for _, case in ipairs({
+    {event="QUEST_DETAIL", panel=1, id=1220},
+    {event="QUEST_PROGRESS", panel=2, id=13},
+    {event="QUEST_COMPLETE", panel=3, id=14},
+}) do
+    dialog = {questID=case.id, panelType=case.panel,
+        title="Repeated title", text="Native dialogue", questGiverGUID="native-guid"}
+    nativeCalls = 0
+    expect(stories:DialogQuestID(case.event), case.id)
+    expect(nativeCalls, 1)
+    nativeCalls = 0
+    stories[case.event](stories, case.event, true)
+    expect(nativeCalls, 1)
+    expect(queued.questID, case.id)
+    expect(queued.title, "Repeated title")
+    expect(queued.text, "Native dialogue")
+    expect(queued.unitGUID, "guid") -- C2 will change speaker identity, not C1.
+    local probe, event = stories:GetVisibleLine(case.event)
+    expect(probe.questID, case.id)
+    expect(event, case.event)
+end
+expect(legacyCalls, 0)
+expect(noted, 0)
+expect(fuzzyCalls, 0)
+
+-- A hidden stock frame can still be a live native quest dialog.
+dialog = {questID=14, panelType=3, title="Native reward", text="Reward"}
+local probe, visibleEvent = stories:GetVisibleLine()
+expect(probe.questID, 14)
+expect(visibleEvent, "QUEST_COMPLETE")
+
+-- Invalid/mismatched snapshots must never supply the current quest's ID.
+for _, invalid in ipairs({
+    {panelType=0}, {panelType=2, questID=13}, {panelType=1, questID=0},
+    {panelType=1, questID=-4}, {panelType=1, questID=1.5},
+    {panelType=1, questID="1220"}, {panelType=99, questID=1220},
+}) do
+    dialog = invalid
+    expect(stories:DialogQuestID("QUEST_DETAIL"), 777)
+end
+dialog = nil
+expect(stories:DialogQuestID("QUEST_DETAIL"), 777)
+nativeError = true
+expect(stories:DialogQuestID("QUEST_DETAIL"), 777)
+nativeError = false
+VoiceOver.C_QuestLog = nil
+expect(stories:DialogQuestID("QUEST_DETAIL"), 777)
+expect(legacyCalls, 10)
+expect(noted, 10)
+legacyID = 0
+expect(stories:DialogQuestID("QUEST_DETAIL"), 888)
+expect(fuzzyCalls, 1)
+modules.GetQuestID, modules.PrepareSound = originalGetQuestID, originalPrepareSound
+print("PASS: native quest identity, panel validation, shared runtime reader and legacy fallback")
