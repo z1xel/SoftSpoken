@@ -22,9 +22,6 @@ Followup = {
 -- lag and the time the turn-in takes to confirm.
 local EXPIRY_SLACK = 10
 
--- Store original function before EQL3 (Extended Quest Log 3) overrides it and starts prepending quest level
-local GetTitleText = GetTitleText
-
 function Followup:IsEnabled()
     local audio = StoriesAddon and StoriesAddon.db and StoriesAddon.db.profile.Audio
     return audio and audio.FollowupLines ~= false and StoriesAddon:IsAutoplayOn()
@@ -342,10 +339,9 @@ end
 --------------------------------------------------------------------------------
 
 local function TitleFor(questID)
-    questID = NotSecret(questID)
-    local title = questID and C_QuestLog and C_QuestLog.GetTitleForQuestID
-        and NotSecret(C_QuestLog.GetTitleForQuestID(questID))
-    return title or (GetTitleText and NotSecret(GetTitleText())) or nil
+    -- A cache miss is legitimate. Do not take a title from a different
+    -- dialogue that may already be open when the server confirms this quest.
+    return NotSecret(C_QuestLog.GetTitleForQuestID(questID))
 end
 
 function Followup:Setup()
