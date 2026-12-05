@@ -2,7 +2,7 @@ name: Development quest catalog regression
 
 on:
   push:
-    branches: [dev, feature/single-addon, feature/instance-entrances]
+    branches: [dev, feature/single-addon, feature/instance-entrances, feature/native-dialogue-context]
     paths:
       - "SoftSpoken/Modules/Stories/**"
       - "SoftSpoken/Compendium/UI/**"
