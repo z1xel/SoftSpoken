@@ -19,24 +19,9 @@ VoiceOver = setmetatable({
         GUID = { Creature = 8, Vehicle = 9, GameObject = 11, Item = 3, Player = 2,
             IsCreature = function(self, kind) return kind == self.Creature or kind == self.Vehicle end },
     },
-    DataModules = {
-        SelectQuestSpeaker=function(_,id,event,candidates) return candidates[1] end,
-        PrepareSound=function() return false end,
-        GetQuestLogQuestGiverTypeAndID = function(self, id)
-            if id == 101 or id == 102 or id == 103 then return 8, 1010 end
-            if id == 106 then return 3, 600 end
-            if id == 111 then return 8, 1110 end
-            if id == 60030 then return 8, 9999 end -- legacy fallback when faction is unknown
-            if id == 8151 then return 8, 16738 end -- wrong non-Vanilla trainer fallback
-            if id == 8233 then return 8, 16685 end -- wrong non-Vanilla trainer fallback
-        end,
-        GetObjectName = function(self, kind, id)
-            if id == 1010 then return "Quest giver" end
-            if id == 2020 then return "Quest ender" end
-            if id == 3030 then return "Quest object" end
-            if id == 3191 then return "Cook Torka" end
-        end,
-    },
+    format = string.format,
+    Version = {Interface=11200},
+    Language = {ResolutionOrder=function() return {} end},
     Utils = {
         GetGUIDType = function(self, guid)
             if guid == "object:3030" then return 11 end
@@ -127,11 +112,21 @@ SpokenQuestsCompendium = {
 }
 
 dofile("SoftSpoken/Modules/Stories/QuestEntities.lua")
-dofile("SoftSpoken/Modules/Stories/SpeakerResolver.lua")
-local R = VoiceOver.SpeakerResolver
+dofile("SoftSpoken/Modules/Stories/DataModules.lua")
+local R = VoiceOver.DataModules
+R.registeredModulesOrdered={
+    {METADATA={Language="enUS"},
+     NPCIDLookupByQuestID={[101]=1010,[102]=1010,[103]=1010,[111]=1110,[60030]=9999,[8151]=16738,[8233]=16685},
+     ItemIDLookupByQuestID={[106]=600},
+     NPCNameLookupByNPCID={[1010]="Quest giver",[2020]="Quest ender",[3191]="Cook Torka"},
+     ObjectNameLookupByObjectID={[3030]="Quest object"}}
+}
+-- This fixture isolates corpus identity and name lookup from audio files.
+-- Real recording preparation is exercised by audio_pack_priority_guardrails.
+R.PrepareSound=function() return false end
 local E = SSCQuestEntities
 local function quest(id, stage, kind, speaker)
-    local request = R:ResolveQuest({questID=id,event=E.Stages:Event(stage)},"identity")
+    local request = R:PrepareQuest({questID=id,event=E.Stages:Event(stage)},"identity")
     local gotKind, gotSpeaker = request.speakerKind,request.speakerID
     equal(gotKind, kind, "quest " .. id .. " " .. stage .. " kind")
     equal(gotSpeaker, speaker, "quest " .. id .. " " .. stage .. " ID")
@@ -255,7 +250,7 @@ end
 quest(814, "accept", 8, 3191)
 quest(814, "progress", 8, 3191)
 quest(814, "complete", 8, 3191)
-equal(R:Name(8, 3191, "Work for Food"), "Cook Torka", "restored quest speaker name")
+equal((R:GetObjectName(8,3191) or "Work for Food"), "Cook Torka", "restored quest speaker name")
 for questID, pair in pairs({
     [236] = {888,2142}, [810] = {3189,3189}, [811] = {3189,3189},
     [3111] = {658,60516}, [3581] = {3387,8664}, [6131] = {11554,11554},
@@ -265,11 +260,11 @@ for questID, pair in pairs({
     quest(questID, "progress", 8, pair[2])
     quest(questID, "complete", 8, pair[2])
 end
-equal(R:Name(8, 60516, "Glyphic Rune"), "Marrek Stromnur",
+equal((R:GetObjectName(8,60516) or "Glyphic Rune"), "Marrek Stromnur",
     "corpus fallback for NPC absent from packs")
-equal(R:Name(8, 2020, "Quest"), "Quest ender",
+equal((R:GetObjectName(8,2020) or "Quest"), "Quest ender",
     "existing pack-provided NPC label overrides corpus fallback")
-equal(R:Name(8, 999999, "Quest"), "Quest",
+equal((R:GetObjectName(8,999999) or "Quest"), "Quest",
     "unresolved NPC still uses caller fallback")
 -- Recoveries are stage-specific. A missing starter still stays unknown
 -- instead of becoming an invented copy of the explicitly known ender.
@@ -305,9 +300,9 @@ equal(table.getn(assert(candidates(42098,"complete"))),3,
 quest(42098,"accept",8,63203)
 quest(42098,"complete",8,63203)
 
-equal(R:Name(8,6868,"Unknown"),"Jarkal Mossmeld","recovered Jarkal speaker name")
-equal(R:Name(8,62986,"Unknown"),"Ar'lia","recovered Ar'lia speaker name")
-equal(R:Name(8,62850,"Unknown"),"Moro'gai K'la","recovered Moro'gai speaker name")
+equal((R:GetObjectName(8,6868) or "Unknown"),"Jarkal Mossmeld","recovered Jarkal speaker name")
+equal((R:GetObjectName(8,62986) or "Unknown"),"Ar'lia","recovered Ar'lia speaker name")
+equal((R:GetObjectName(8,62850) or "Unknown"),"Moro'gai K'la","recovered Moro'gai speaker name")
 -- Both factions use the same quest IDs but different starter/ender NPCs.
 for _, id in ipairs({ 60030, 60031, 60032, 60033, 60034, 60035, 60036 }) do
     playerFaction = "Alliance"
@@ -334,42 +329,19 @@ quest(60030, "accept", nil, nil)
 playerFaction = "Alliance"
 quest(112, "complete", 8, 1121)
 quest(105, "complete", 8, 5050) -- ordinary starter still works
-equal(R:Name(8, 2020, "Fallback"), "Quest ender", "known speaker label")
-equal(R:Name(8, 4040, "Fallback"), "Fallback", "unknown speaker label")
+equal((R:GetObjectName(8,2020) or "Fallback"), "Quest ender", "known speaker label")
+equal((R:GetObjectName(8,4040) or "Fallback"), "Fallback", "unknown speaker label")
 equal(E.Stages:ForEvent(3).key,"complete","event to stage")
 equal(E.Stages:ForEvent(5),nil,"gossip has no quest stage")
 
--- Exercise the real live resolver at its input boundary; no corpus or
--- target-based fallback may rewrite the captured speaker later.
-local liveGUID="0xF130000000000001"
-local objectGUID="0xF110000000000002"
-local V=VoiceOver
-V.Enums.GUID.CanHaveID=function(_,kind) return kind==8 or kind==11 end
-V.Utils.GetNPCGUID=function() return liveGUID end
-V.Utils.GetNPCName=function() return "Live NPC" end
-V.Utils.IsNPCObjectOrItem=function() return false end
-V.Utils.GetGUIDType=function(_,guid) return guid==liveGUID and 8 or (guid==objectGUID and 11) end
-V.Utils.GetCreatureIDFromGUID=function(_,guid) if guid==liveGUID then return 888 end end
-V.Utils.GetIDFromGUID=function(_,guid) if guid==objectGUID then return 3030 end end
-V.Utils.GetSexForGUID=function() return 3 end
-local guid,name,faceless,id,sex,kind=R:ReadLive({questGiverGUID=liveGUID})
-equal(guid,liveGUID,"native source")
-equal(id,888,"live template wins over corpus")
-equal(sex,3,"captured live sex")
-equal(kind,8,"live kind")
-equal(name,"Live NPC","live name")
-equal(faceless,false,"live creature")
-guid,name,faceless,id,sex,kind=R:ReadLive({questGiverGUID=objectGUID})
-equal(kind,11,"object kind")
-equal(id,3030,"object template")
-equal(faceless,true,"object faceless")
-equal(name,"Quest object","object label does not borrow NPC name")
-guid,name,faceless,id,sex,kind=R:ReadLive({questGiverGUID="invalid"})
-equal(guid,nil,"invalid session GUID")
-equal(id,nil,"invalid session cannot invent identity")
-equal(name,nil,"invalid session cannot borrow NPC label")
-assert(R.ForSound==nil and R.ForQuest==nil and R.MultipleSpeakers==nil,
-    "retired speaker interfaces must not return")
+-- The actual live event boundary is covered by the quest-event and audio
+-- pack regression fixtures; this test owns offline identity and names.
+local unknown=R:PrepareQuest({questID=999,event=1,title="Unknown"})
+equal(unknown.name,"Unknown","request title fallback")
+equal(R:GetObjectName(8,999999),nil,"missing name is not fabricated")
+local name,locale=R:GetObjectName(8,60516)
+equal(name,"Marrek Stromnur","corpus fallback through one name lookup")
+equal(locale,"enUS","corpus name retains its locale")
 local compendium = assert(io.open("SoftSpoken/Modules/Stories/Data/Compendium.lua", "r")):read("*a")
 assert(string.find(compendium,
     '[814] = { "Work for Food", zones = { 1411 }, starter = 3191, races = 8589934770 },',
@@ -449,7 +421,7 @@ end
 assert(string.find(compendium, '[60516] = "Marrek Stromnur"', 1, true),
     "corpus NPC name for Marrek Stromnur must be preserved")
 local page = assert(io.open("SoftSpoken/Modules/Stories/Compendium/QuestPage.lua", "r")):read("*a")
-assert(string.find(page,"SpeakerResolver:ResolveQuest",1,true),
+assert(string.find(page,"DataModules:PrepareQuest",1,true),
     "Compendium must resolve one shared stage request")
 assert(string.find(page,"part.request=request",1,true),
     "Compendium must retain the selected speaker")
@@ -465,9 +437,9 @@ assert(not string.find(voiceSource, "PortraitSpeakerGUID", 1, true),
 assert(string.find(voiceSource, "speakerKind = speakerKind", 1, true),
     "live quest dialogue must carry a captured speaker kind")
 local xml = assert(io.open("SoftSpoken/Modules/Stories/addon.xml", "r")):read("*a")
-local resolverPos = assert(string.find(xml, 'file="SpeakerResolver.lua"', 1, true))
-assert(assert(string.find(xml, 'file="QuestEntities.lua"', 1, true)) < resolverPos,
-    "quest entity provider must load before speaker resolver")
-local playerPos = assert(string.find(xml, 'file="NarrationSource.lua"', 1, true))
-assert(resolverPos < playerPos, "resolver must load before narrator")
+assert(not string.find(xml,'file="SpeakerResolver.lua"',1,true),"standalone resolver must not load")
+assert(not io.open("SoftSpoken/Modules/Stories/SpeakerResolver.lua","r"),"standalone resolver must be deleted")
+local dataPos=assert(string.find(xml,'file="DataModules.lua"',1,true))
+assert(assert(string.find(xml,'file="QuestEntities.lua"',1,true))<dataPos,"entities load before data")
+assert(dataPos<assert(string.find(xml,'file="NarrationSource.lua"',1,true)),"data loads before narrator")
 print("PASS: unified Stories speaker resolution, stage identities and faceless fallbacks")
