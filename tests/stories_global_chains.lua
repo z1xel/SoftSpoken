@@ -87,7 +87,7 @@ SpokenCompendium={
     CreatePagePane=function() return {},{frame={},Show=function(_,entry) pageEntry=entry end} end,
 }
 SSCLorePage={CreateLorePage=function() end}
-VoiceOver={SpeakerResolver={ResolveQuest=function(_,req) return req,voice[req.questID] end},
+VoiceOver={DataModules={PrepareQuest=function(_,req) return req,voice[req.questID] end},
     Enums={SoundEvent={QuestAccept=1,QuestProgress=2,QuestComplete=3}}}
 dofile(P.."Compendium/QuestsTab.lua")
 def.build({})
