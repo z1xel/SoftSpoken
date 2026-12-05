@@ -78,7 +78,6 @@ Spoken={
     end,
 }
 dofile("SoftSpoken/Modules/Stories/QuestEntities.lua")
-dofile("SoftSpoken/Modules/Stories/SpeakerResolver.lua")
 dofile("SoftSpoken/Modules/Stories/NarrationSource.lua")
 local Player=VoiceOver.StoriesNarrator
 local function prep(id, faceless)
