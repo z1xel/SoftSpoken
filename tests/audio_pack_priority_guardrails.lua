@@ -244,7 +244,7 @@ print("PASS: native v2 registration, title/giver/gossip resolution, body and pla
 
 
 -- C1: exercise the real quest runtime against the native ClassicAPI contract.
--- Keep the speaker path unchanged and count legacy identity calls explicitly.
+-- Count legacy identity calls explicitly, and exercise captured speaker context.
 local dialog, nativeCalls, legacyCalls, noted, fuzzyCalls = nil, 0, 0, 0, 0
 local legacyID, nativeError = 777, false
 VoiceOver.C_QuestLog = {
@@ -267,10 +267,45 @@ VoiceOver.LibStub = function()
     }
 end
 Enums.GossipFrequency = {OncePerNPC = 1}
-Enums.GUID.CanHaveID = function(_, kind) return kind == Enums.GUID.Creature end
-VoiceOver.Utils.GetNPCName = function() return "Lieutenant" end
-VoiceOver.Utils.GetNPCGUID = function() return "guid" end
+Enums.GUID.Player = 4
+Enums.GUID.CanHaveID = function(_, kind)
+    return kind == Enums.GUID.Creature or kind == Enums.GUID.GameObject
+end
+local npcGUID = "0xF130000001000001"
+local questGUID = "0xF130000002000002"
+local objectGUID = "0xF11000002A000001"
+local itemGUID = "0x4000000000000001"
+local playerGUID = "0x0000000000000001"
+local liveGUID, liveSex = npcGUID, 3
+VoiceOver.Utils.GetGUIDType = function(_, guid)
+    if guid == objectGUID then return Enums.GUID.GameObject end
+    if guid == itemGUID then return Enums.GUID.Item end
+    if guid == playerGUID then return Enums.GUID.Player end
+    return Enums.GUID.Creature
+end
+VoiceOver.Utils.GetIDFromGUID = function(_, guid)
+    if guid == objectGUID then return 42 end
+    return 2 -- deliberately differs from the live creature template
+end
+VoiceOver.C_CreatureInfo = {GetCreatureID = function(guid)
+    if guid == npcGUID or guid == questGUID then return 4947 end
+end}
+VoiceOver.Utils.GetNPCName = function() return "Other NPC" end
+VoiceOver.Utils.GetNPCGUID = function() return liveGUID end
 VoiceOver.Utils.IsNPCObjectOrItem = function() return false end
+VoiceOver.Utils.GetSexForGUID = function(_, guid)
+    if guid == questGUID or guid == npcGUID then return liveSex end
+end
+function UnitName(unit)
+    if unit == questGUID then return "Lieutenant" end
+    if unit == playerGUID then return "Sharing player" end
+    if unit == objectGUID then return "Quest object" end
+    if unit == itemGUID then return "Quest item" end
+    if unit == "npc" then return "Other NPC" end
+end
+function UnitGUID(unit) if unit == "npc" then return liveGUID end end
+function GetGreetingText() return "Legacy greeting" end
+function GetGossipText() return "Hello there." end
 VoiceOver.Debug = {Record = function() end}
 local queued
 VoiceOver.StoriesNarrator = {Enqueue = function(_, data) queued = data end}
@@ -298,7 +333,7 @@ for _, case in ipairs({
     {event="QUEST_COMPLETE", panel=3, id=14},
 }) do
     dialog = {questID=case.id, panelType=case.panel,
-        title="Repeated title", text="Native dialogue", questGiverGUID="native-guid"}
+        title="Repeated title", text="Native dialogue", questGiverGUID=questGUID}
     nativeCalls = 0
     expect(stories:DialogQuestID(case.event), case.id)
     expect(nativeCalls, 1)
@@ -308,9 +343,14 @@ for _, case in ipairs({
     expect(queued.questID, case.id)
     expect(queued.title, "Repeated title")
     expect(queued.text, "Native dialogue")
-    expect(queued.unitGUID, "guid") -- C2 will change speaker identity, not C1.
+    expect(queued.unitGUID, questGUID)
+    expect(queued.name, "Lieutenant")
+    expect(queued.speakerID, 4947)
+    expect(queued.npcSex, 3)
     local probe, event = stories:GetVisibleLine(case.event)
     expect(probe.questID, case.id)
+    expect(probe.unitGUID, questGUID)
+    expect(probe.speakerID, 4947)
     expect(event, case.event)
 end
 expect(legacyCalls, 0)
@@ -322,6 +362,48 @@ dialog = {questID=14, panelType=3, title="Native reward", text="Reward"}
 local probe, visibleEvent = stories:GetVisibleLine()
 expect(probe.questID, 14)
 expect(visibleEvent, "QUEST_COMPLETE")
+
+-- Native source types must not be replaced by an unrelated target or a
+-- fabricated questgiver. An item GUID is an instance, not a template ID.
+for _, case in ipairs({
+    {guid=objectGUID, object=true, id=42},
+    {guid=itemGUID, object=true},
+    {guid=playerGUID, object=false},
+}) do
+    dialog = {questID=1220,panelType=1,title="Native quest",text="Details",questGiverGUID=case.guid}
+    stories:QUEST_DETAIL("QUEST_DETAIL", true)
+    expect(queued.unitGUID, case.guid)
+    expect(tostring(queued.speakerID), tostring(case.id))
+    expect(tostring(queued.unitIsObjectOrItem), tostring(case.object))
+end
+dialog = {panelType=0, questGiverGUID=questGUID, text="Native greeting"}
+stories:QUEST_GREETING("QUEST_GREETING", true)
+expect(queued.unitGUID, questGUID)
+expect(queued.text, "Native greeting")
+expect(queued.speakerID, 4947)
+stories:GOSSIP_SHOW("GOSSIP_SHOW", true)
+expect(queued.unitGUID, npcGUID)
+expect(queued.text, "Hello there.")
+expect(queued.speakerID, 4947)
+-- Deferred audio retains the template and sex captured before closing.
+dialog = {questID=1220,panelType=1,title="Native quest",text="Details",questGiverGUID=questGUID}
+stories.db.profile.Audio.ReadAfterClose = true
+stories:QUEST_DETAIL("QUEST_DETAIL", false)
+liveSex, liveGUID, dialog = nil, nil, nil
+stories:QUEST_FINISHED()
+expect(queued.unitGUID, questGUID)
+expect(queued.speakerID, 4947)
+expect(queued.npcSex, 3)
+stories.db.profile.Audio.ReadAfterClose = false
+modules.PrepareSound = originalPrepareSound
+VoiceOver.Language.ResolutionOrder = function() return {"enUS","deDE"} end
+assert(modules:PrepareSound(queued))
+assert(queued.fileName == "m-1220-accept-female", "captured template/sex did not select its recording")
+-- A known ID wins, but a legacy name-only entry remains available if the ID
+-- has no match. This fixture has a distinct alias absent from the ID map.
+assert(modules:GetNPCGossipTextHash({unitGUID=npcGUID,speakerID=9999,name="Alias",text="Hello there."})==stem)
+assert(modules:HasGossipFor({unitGUID=npcGUID,speakerID=9999,name="Alias"}))
+modules.PrepareSound = function() return true end
 
 -- Invalid/mismatched snapshots must never supply the current quest's ID.
 for _, invalid in ipairs({
@@ -345,4 +427,4 @@ legacyID = 0
 expect(stories:DialogQuestID("QUEST_DETAIL"), 888)
 expect(fuzzyCalls, 1)
 modules.GetQuestID, modules.PrepareSound = originalGetQuestID, originalPrepareSound
-print("PASS: native quest identity, panel validation, shared runtime reader and legacy fallback")
+print("PASS: native quest identity, live speaker template and sex, source types, gossip and deferred playback, legacy fallback")
