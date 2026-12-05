@@ -451,3 +451,45 @@ expect(stories:DialogQuestID("QUEST_DETAIL"), 888)
 expect(fuzzyCalls, 1)
 modules.GetQuestID, modules.PrepareSound = originalGetQuestID, originalPrepareSound
 print("PASS: native quest identity, live speaker template and sex, source types, gossip and deferred playback, legacy fallback")
+
+-- C4: casting assignments may differ by language and by pack build.
+-- Each language tries its own sex variant, then giver, then base line.
+local other = modules:GetModule("SSS_VOFallback")
+other.QuestFileLookupByNPCSex = {["1220-accept"]={[4947]={[3]="german-female"}}}
+other.QuestFileLookupByNPCID = {["1220-accept"]={[4947]="german-giver"}}
+other.SoundLengthLookupByFileName["german-female"] = 21
+other.SoundLengthLookupByFileName["german-giver"] = 22
+other.SoundLengthLookupByFileName["1220-accept"] = 23
+VoiceOver.Language.ResolutionOrder = function() return {"deDE","enUS"} end
+local function Cast(sex)
+    local data = {event=soundEvent.QuestAccept,questID=1220,unitGUID=questGUID,
+        speakerKind=Enums.GUID.Creature,speakerID=4947,npcSex=sex}
+    assert(modules:PrepareSound(data))
+    return data
+end
+local choice = Cast(3)
+expect(choice.fileName,"german-female")
+expect(choice.language,"deDE")
+expect(choice.fallbacks[1].fileName,"german-giver")
+other.SoundLengthLookupByFileName["german-female"] = nil
+expect(Cast(3).fileName,"german-giver")
+expect(Cast(nil).fileName,"german-giver")
+other.SoundLengthLookupByFileName["german-giver"] = nil
+expect(Cast(3).fileName,"1220-accept")
+other.SoundLengthLookupByFileName["1220-accept"] = nil
+expect(Cast(3).fileName,"m-1220-accept-female")
+expect(Cast(3).language,"enUS")
+-- The native schema's explicit default is recording metadata, not a guess.
+native.NativeAudio.quests[1220].accept.default = "explicit-default"
+native.NativeAudio.recordings["explicit-default"] = {duration=15}
+VoiceOver.Language.ResolutionOrder = function() return {"enUS","deDE"} end
+expect(Cast(nil).fileName,"explicit-default")
+native.NativeAudio.quests[1220].accept.default = "1220-accept"
+native.NativeAudio.recordings["explicit-default"] = nil
+assert(modules:GetNativeFollowupFile(native,1851,4947,3,true)==nil)
+assert(modules:GetNativeFollowupFile(native,1851,4947,nil)=="1851-human-female-standard")
+-- A known creature without a resolved template can still use its name.
+assert(modules:GetNPCGossipTextHash({unitGUID=questGUID,speakerKind=Enums.GUID.Creature,name="Alias",text="Hello there."})==stem)
+assert(modules:GetNPCGossipTextHash({unitGUID=playerGUID,speakerKind=Enums.GUID.Player,name="Alias",text="Hello there."})==nil)
+print("PASS: language-local casting, ordered alternatives, explicit defaults and unresolved gossip fallback")
+
