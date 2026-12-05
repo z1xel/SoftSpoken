@@ -150,7 +150,7 @@ end
 local primed = {}
 
 local function ResolveQuest(questID,title,origin)
-    return SpeakerResolver:ResolveQuest({
+    return DataModules:PrepareQuest({
         event=Enums.SoundEvent.QuestAccept,questID=questID,title=title,
         origin=origin or "the quest log's Play button",
     })
