@@ -14,8 +14,9 @@ local function exists(s, t) assert(s:find(t, 1, true), "missing: " .. t) end
 local function absent(s, t) assert(not s:find(t, 1, true), "obsolete: " .. t) end
 for _, token in ipairs({"CAN_MODEL_LOAD_CACHE", "GetCurrentModelSet",
     '["HD"]', "IsRetailVanilla", "IsRetailOrAboveLegacyVersion"}) do absent(p, token) end
-exists(p, 'Candidate(portrait, "creaturePlayerModel", "PlayerModel")')
-exists(p, 'Candidate(portrait, "creatureLegacyModel", "Model")')
+exists(p, 'CreateFrame("PlayerModel", nil, portrait)')
+absent(p, 'creatureLegacyModel')
+absent(p, '_spokenBackend')
 exists(p, "CreatureAppearance:Subscribe(OnCreatureAppearance)")
 exists(p, 'animationDurations["Original"][119369][60] = 0')
 for _, token in ipairs({"MenuUtil", "SettingsDropdownWithButtonsTemplate",
