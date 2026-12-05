@@ -39,99 +39,21 @@ local GetTitleText = GetTitleText
 
 -- The open quest's title, or "" if none is available from the 1.12
 -- client: lookup keys cannot be nil.
-local function QuestTitle()
-    return GetTitleText and NotSecret(GetTitleText()) or ""
-end
-
-local function IsFrameVisible(frame)
-    if not frame then
-        return false
-    elseif frame.IsVisible then
-        return frame:IsVisible()
-    end
-    return frame:IsShown()
-end
-
--- Keep the last quest event when another UI replaces Blizzard's quest panels.
--- A replacement can hide the panels without suppressing the underlying game events,
--- so panel visibility alone cannot distinguish an offer from a turn-in.
-local lastQuestEvent
-
--- Defined with the handlers below, and asked by functions above them.
-local ResolveQuestID, NoteGossipPage
+local NoteGossipPage
 local Entities=assert(_G.SSCQuestEntities)
 local Stages=Entities.Stages
 
 -- Each quest event's line: the sound it is keyed by, the data module's name for the
 -- interaction, and the global its text is read from.
 local QUEST_EVENTS={}
-local function StageText(spec)
-    return function()
-        local read=_G[spec.textGetter]
-        return read and NotSecret(read()) or ""
-    end
-end
 for _,key in ipairs(Stages:Keys()) do
     local spec=Stages:Get(key)
-    QUEST_EVENTS[spec.dialogEvent]={sound=spec.event,questStage=spec.key,text=StageText(spec)}
+    QUEST_EVENTS[spec.dialogEvent]={sound=spec.event,questStage=spec.key}
 end
 
--- ClassicAPI reads the server's current quest-frame state, not the quest cache.
--- Never accept a greeting or a different panel as the requested quest stage.
-local QUEST_PANELS = {
-    QUEST_GREETING = 0,
-    QUEST_DETAIL = 1,
-    QUEST_PROGRESS = 2,
-    QUEST_COMPLETE = 3,
-}
-local PANEL_EVENTS = {
-    [0] = "QUEST_GREETING",
-    [1] = "QUEST_DETAIL",
-    [2] = "QUEST_PROGRESS",
-    [3] = "QUEST_COMPLETE",
-}
-
-local function NativeQuestDialog(event)
-    if not C_QuestLog or type(C_QuestLog.GetQuestDialogInfo) ~= "function" then return nil end
-    local ok, dialog = pcall(C_QuestLog.GetQuestDialogInfo)
-    if not ok or type(dialog) ~= "table" or not PANEL_EVENTS[dialog.panelType] then return nil end
-    if event and dialog.panelType ~= QUEST_PANELS[event] then return nil end
-    if dialog.panelType ~= 0 and
-        (type(dialog.questID) ~= "number" or dialog.questID <= 0 or
-         dialog.questID ~= math.floor(dialog.questID)) then return nil end
-    return dialog
-end
-
--- Capture identity and text together. Older ClassicAPI builds and non-quest
--- frames still use the existing compatibility adapter.
-local function ReadQuestIdentity(event)
-    local quest = QUEST_EVENTS[event]
-    if not quest then return 0 end
-    local dialog = NativeQuestDialog(event)
-    if dialog then
-        local title = type(dialog.title) == "string" and dialog.title or QuestTitle()
-        local text = type(dialog.text) == "string" and dialog.text or quest.text()
-        return dialog.questID, title, text, dialog
-    end
-    local text = quest.text()
-    if StoriesAddon.NoteLegacyQuestEvent then
-        StoriesAddon:NoteLegacyQuestEvent(quest.questStage, text)
-    end
-    return GetQuestID and NotSecret(GetQuestID()) or 0, QuestTitle(), text
-end
-
-local function QuestIDFor(event)
-    local id = ReadQuestIdentity(event)
-    return id
-end
-
---- The quest on the open dialog, also used by the legacy follow-up hooks.
 function StoriesAddon:DialogQuestID(event)
-    local quest = QUEST_EVENTS[event]
-    if not quest then return 0 end
-    local id, title, text = ReadQuestIdentity(event)
-    return ResolveQuestID(quest.questStage, id, title,
-        Utils:GetNPCName() or "", text, true) or 0
+    local dialog = QUEST_EVENTS[event] and Stages:ReadDialog(event)
+    return dialog and dialog.questID or 0
 end
 
 -- The quest source is server-supplied. Ordinary gossip has no quest-dialog
@@ -185,17 +107,20 @@ local function ReadSpeaker(dialog)
 end
 
 local function ReadQuestFields(event, quiet)
-    local id, title, text, dialog = ReadQuestIdentity(event)
-    local guid, name, isObjectOrItem, speakerID, sex, kind = ReadSpeaker(dialog)
-    if dialog and not quiet then
-        Debug:Record("quest-id-native", format("Resolved %s to quest ID %d", event, id))
+    local dialog = Stages:ReadDialog(event)
+    if not dialog then
+        if not quiet then Debug:Record("quest-id-missing", "No active native quest dialogue for " .. event) end
+        return nil
     end
-    return id, title, text, guid, name, isObjectOrItem, kind,
-        speakerID, sex, dialog and guid ~= nil
+    local guid, name, isObjectOrItem, speakerID, sex, kind = ReadSpeaker(dialog)
+    if not quiet then
+        Debug:Record("quest-id-native", format("Resolved %s to quest ID %d", event, dialog.questID))
+    end
+    return dialog.questID, dialog.title, dialog.text, guid, name, isObjectOrItem, kind, speakerID, sex
 end
 
 local function ReadSpeechFields(event)
-    local dialog = event == "QUEST_GREETING" and NativeQuestDialog(event) or nil
+    local dialog = event == "QUEST_GREETING" and Stages:ReadDialog(event) or nil
     local guid, name, object, speakerID, sex, kind = ReadSpeaker(dialog)
     local text
     if dialog and type(dialog.text) == "string" then text = dialog.text
@@ -205,38 +130,8 @@ local function ReadSpeechFields(event)
 end
 
 local function GetVisibleQuestEvent()
-    -- Completion and progress take priority over detail. IsVisible accounts
-    -- for hidden parents; IsShown can remain true on an inactive child panel.
-    if IsFrameVisible(QuestFrameRewardPanel) then
-        return "QUEST_COMPLETE"
-    elseif IsFrameVisible(QuestFrameProgressPanel) then
-        return "QUEST_PROGRESS"
-    elseif IsFrameVisible(QuestFrameDetailPanel) then
-        return "QUEST_DETAIL"
-    elseif IsFrameVisible(QuestFrameGreetingPanel) then
-        return "QUEST_GREETING"
-    end
-
-    -- A replacement UI can hide the stock panels while the native quest
-    -- session is still active. Do not require the legacy title resolver here.
-    local dialog = NativeQuestDialog()
-    if dialog then return PANEL_EVENTS[dialog.panelType] end
-
-    local questID = GetQuestID and NotSecret(GetQuestID())
-    if not questID or questID == 0 then
-        return
-    end
-
-    -- Quest-log detail views do not use the NPC QuestFrame panels, but GetQuestID is
-    -- authoritative while they are visible, and they only ever show the offer text.
-    if IsFrameVisible(QuestLogDetailFrame) or IsFrameVisible(QuestMapDetailsFrame) then
-        return "QUEST_DETAIL"
-    end
-
-    -- No panel of either kind: trust the last event instead of assuming an offer. It is
-    -- cleared by QUEST_FINISHED, so a quest ID the client keeps reporting after the dialog
-    -- closed no longer replays anything.
-    return lastQuestEvent
+    local _, event = Stages:ReadDialog()
+    return event
 end
 
 --- Every read goes through here, automatic or not. `manual` is a player asking for this
@@ -346,9 +241,8 @@ function StoriesAddon:GetVisibleLine(event)
     local probe
     if quest then
         local id, title, text, guid, name, object, kind, speakerID, sex = ReadQuestFields(event, true)
-        local questID = ResolveQuestID(quest.questStage, id, title, name or "", text, true)
-        if not questID then return nil end
-        probe = { event = quest.sound, questID = questID, unitGUID = guid,
+        if not id then return nil end
+        probe = { event = quest.sound, questID = id, unitGUID = guid,
             name = name, unitIsObjectOrItem = object, speakerKind = kind, speakerID = speakerID, npcSex = sex }
     elseif speech then
         local guid, name, text, object, speakerID, sex, kind = ReadSpeechFields(event)
@@ -378,7 +272,7 @@ end
 function StoriesAddon:ReadVisibleQuest(dispatchOrigin)
     local event = GetVisibleDialogueEvent()
     if not event then
-        Debug:Record("visible-panel-missing", "GetQuestID returned 0 and no Blizzard quest or gossip panel is visible")
+        Debug:Record("visible-panel-missing", "No native quest dialogue or visible gossip panel")
         return false
     end
     return self:InvokeQuestHandler(event, dispatchOrigin or "visible quest reader", true)
@@ -432,43 +326,6 @@ local selectedGossipOption
 local gossipOptionPicked
 local currentQuestSoundData
 local currentGossipSoundData
-
--- ClassicAPI's gossip quest list has authoritative IDs, but is not guaranteed
--- to remain available after a quest is selected. Keep a snapshot per page.
-local classicGossipQuestLists
-local classicGossipNPC
-local function CacheClassicGossipQuestLists()
-    classicGossipQuestLists = nil
-    classicGossipNPC = nil
-    if not Version.IsLegacyVanilla or not C_GossipInfo then return end
-    local function SafeList(fn)
-        if type(fn) ~= "function" then return nil end
-        local ok, result = pcall(fn)
-        return ok and type(result) == "table" and result or nil
-    end
-    classicGossipQuestLists = {
-        available = SafeList(C_GossipInfo.GetAvailableQuests),
-        active = SafeList(C_GossipInfo.GetActiveQuests),
-    }
-    classicGossipNPC = Utils:GetNPCName()
-end
-
-local function NoteClassicQuestSelection(kind, selection, isQuestID)
-    if not Version.IsLegacyVanilla or not StoriesAddon.NoteClassicQuestSelection then return end
-    local list = classicGossipQuestLists and classicGossipQuestLists[kind]
-    if not list then return end
-    local picked
-    if isQuestID then
-        for _, info in ipairs(list) do
-            if info.questID == selection then picked = info; break end
-        end
-    elseif type(selection) == "number" then
-        picked = list[selection]
-    end
-    if picked and type(picked.questID) == "number" and picked.questID > 0 then
-        StoriesAddon:NoteClassicQuestSelection(picked.questID, picked.title, classicGossipNPC, kind)
-    end
-end
 
 -- The AceAddon object remains registered as SpokenQuests for compatibility;
 -- Startup.lua, not AceAddon's automatic OnInitialize, owns startup.
@@ -602,21 +459,13 @@ function StoriesAddon:Initialize(worldReady)
         table.insert(directEvents, "QUEST_PROGRESS")
         table.insert(directEvents, "QUEST_COMPLETE")
     end
-    -- The recorder preserves context for the 1.12 GetQuestID adapter and manual
-    -- dialog reads. QUEST_FINISHED clears stale event and quest-selection hints.
+    -- Start the existing greeting wait on the quest event.
     self.questEventRecorderFrame = CreateFrame("Frame")
     for _, event in ipairs({ "QUEST_DETAIL", "QUEST_PROGRESS", "QUEST_COMPLETE", "QUEST_FINISHED" }) do
         pcall(self.questEventRecorderFrame.RegisterEvent, self.questEventRecorderFrame, event)
     end
     self.questEventRecorderFrame:SetScript("OnEvent", function(_, event)
-        if event == "QUEST_FINISHED" then
-            lastQuestEvent = nil
-            if self.ClearClassicQuestSelection then self:ClearClassicQuestSelection() end
-        else
-            lastQuestEvent = event
-            -- Keep the legacy event-stage context available when the native
-            -- dialogue accessor is missing; neither path may interrupt recording.
-            pcall(QuestIDFor, event)
+        if event ~= "QUEST_FINISHED" then
             pcall(self.BeginGreetingWait, self, event)
         end
     end)
@@ -631,14 +480,8 @@ function StoriesAddon:Initialize(worldReady)
     -- keep the previous conservative, event-only suppression.
     local function DispatchQuestID(event)
         if not QUEST_EVENTS[event] then return nil end
-        local ok, id, title = pcall(function()
-            local id, title = ReadQuestIdentity(event)
-            return id, title
-        end)
-        if ok and type(id) == "number" and id > 0 and
-           type(title) == "string" and title ~= "" then
-            return id
-        end
+        local dialog = Stages:ReadDialog(event)
+        return dialog and dialog.questID
     end
 
     local function DispatchDirectEvent(event, dispatchOrigin)
@@ -651,15 +494,8 @@ function StoriesAddon:Initialize(worldReady)
             return
         end
 
-        if event == "GOSSIP_SHOW" or event == "QUEST_GREETING" then
-            -- Save ClassicAPI's quest IDs before the selection closes this page.
-            -- A Vanilla quest giver may use QUEST_GREETING instead of gossip.
-            CacheClassicGossipQuestLists()
-            if self.ClearClassicQuestSelection then self:ClearClassicQuestSelection() end
-            if event == "GOSSIP_SHOW" then
-                -- The next gossip page's label depends on the chosen option.
-                NoteGossipPage()
-            end
+        if event == "GOSSIP_SHOW" then
+            NoteGossipPage()
         end
 
         dispatching[event] = true
@@ -756,7 +592,7 @@ function StoriesAddon:Initialize(worldReady)
     end
 
     -- Hook the exact Blizzard dispatcher that updates the visible quest
-    -- panels. This runs after Blizzard has populated GetQuestID/GetTitleText.
+    -- panels. This also permits a retry after an early quest event.
     --
     -- This hooks Blizzard's own dispatcher rather than a wrapped frame script.
     -- On Vanilla 1.12 it can read the event from the global `event` variable.
@@ -871,37 +707,6 @@ function StoriesAddon:Initialize(worldReady)
         end)
     end
 
-    -- ClassicAPI quest-ID bridge: hooks are additive. The original 1.12
-    -- selection functions still handle the game interaction unchanged.
-    if Version.IsLegacyVanilla and hooksecurefunc then
-        for _, entry in ipairs({
-            { "SelectGossipAvailableQuest", "available" },
-            { "SelectGossipActiveQuest", "active" },
-            { "SelectAvailableQuest", "available" },
-            { "SelectActiveQuest", "active" },
-        }) do
-            if type(_G[entry[1]]) == "function" then
-                local kind = entry[2]
-                pcall(hooksecurefunc, entry[1], function(index)
-                    NoteClassicQuestSelection(kind, index, false)
-                end)
-            end
-        end
-        if C_GossipInfo then
-            for _, entry in ipairs({
-                { "SelectAvailableQuest", "available" },
-                { "SelectActiveQuest", "active" },
-            }) do
-                if type(C_GossipInfo[entry[1]]) == "function" then
-                    local name, kind = entry[1], entry[2]
-                    pcall(hooksecurefunc, C_GossipInfo, name, function(id)
-                        NoteClassicQuestSelection(kind, id, true)
-                    end)
-                end
-            end
-        end
-    end
-
     if C_GossipInfo and C_GossipInfo.SelectOption then
         -- Support both quest option IDs and index-based selection APIs.
         for name, field in pairs({ SelectOption = "gossipOptionID", SelectOptionByIndex = "orderIndex" }) do
@@ -1011,31 +816,6 @@ local function QuestSoundDataAdded(soundData)
     currentQuestSoundData = soundData
 end
 
-function ResolveQuestID(questStage, questID, questTitle, targetName, questText, quiet)
-    if questID and questID ~= 0 then
-        return questID
-    end
-
-    -- On current Classic clients GetQuestID can briefly return 0 while the
-    -- QUEST_DETAIL frame is already populated. Resolve it through the loaded
-    -- data module's title/NPC/text index instead of silently abandoning the
-    -- event. This also handles ambiguous repeated quest titles.
-    local fallbackID = DataModules:GetQuestID(questStage, questTitle or "", targetName or "", questText or "")
-    if fallbackID then
-        if quiet then
-            return fallbackID
-        end
-        Debug:Record("quest-id-fallback", format("Resolved %q to quest ID %d", questTitle or "", fallbackID))
-        return fallbackID
-    end
-
-    if quiet then
-        return
-    end
-    Debug:Record("quest-id-missing", format("The client returned quest ID 0 and the data module could not resolve %q",
-        questTitle or ""))
-end
-
 -- With Read When Window Closes on, an automatic read waits for the window to close
 -- (QUEST_FINISHED). The window shows one quest page at a time, so the last one read is the one kept.
 local pendingRead
@@ -1050,29 +830,11 @@ local function QueueRead(soundData, manual)
 end
 
 function StoriesAddon:QUEST_DETAIL(_, manual)
-    local questID, questTitle, questText, guid, targetName, isObjectOrItem, speakerKind, speakerID, sex, nativeSource = ReadQuestFields("QUEST_DETAIL")
+    local questID, questTitle, questText, guid, targetName, isObjectOrItem, speakerKind, speakerID, sex = ReadQuestFields("QUEST_DETAIL")
 
     Debug:Record("quest-detail", format("QUEST_DETAIL: raw ID %s, title %q, NPC %q",
         tostring(questID or "nil"), questTitle or "", targetName or ""))
-    questID = ResolveQuestID(QUEST_EVENTS.QUEST_DETAIL.questStage, questID, questTitle, targetName, questText)
-    if not questID then
-        return
-    end
-
-    Entities:RememberTitleID(StoriesAddon.character,questTitle,questID)
-
-    local type = guid and Utils:GetGUIDType(guid)
-    if type == Enums.GUID.Item then
-        -- Allow quests started from items to have VO, book icon will be displayed for them
-    elseif not nativeSource and (not type or not Enums.GUID:CanHaveID(type)) then
-        -- Legacy or offline source only. Do not replace a real sharing player's
-        -- identity with a guessed NPC; the default quest recording still works.
-        local id
-        type, id = DataModules:GetQuestLogQuestGiverTypeAndID(questID)
-        guid = id and Enums.GUID:CanHaveID(type) and Utils:MakeGUID(type, id) or guid
-        targetName = id and DataModules:GetObjectName(type, id) or targetName or "Unknown Name"
-        speakerKind, speakerID, sex = nil, nil, nil
-    end
+    if not questID then return end
 
     -- print("QUEST_DETAIL", questID, questTitle);
     ---@type SoundData
@@ -1093,16 +855,11 @@ function StoriesAddon:QUEST_DETAIL(_, manual)
 end
 
 function StoriesAddon:QUEST_PROGRESS(_, manual)
-    local questID, questTitle, questText, guid, targetName, isObjectOrItem, speakerKind, speakerID, sex, nativeSource = ReadQuestFields("QUEST_PROGRESS")
+    local questID, questTitle, questText, guid, targetName, isObjectOrItem, speakerKind, speakerID, sex = ReadQuestFields("QUEST_PROGRESS")
 
     Debug:Record("quest-progress", format("QUEST_PROGRESS: raw ID %s, title %q, NPC %q",
         tostring(questID or "nil"), questTitle or "", targetName or ""))
-    questID = ResolveQuestID(QUEST_EVENTS.QUEST_PROGRESS.questStage, questID, questTitle, targetName, questText)
-    if not questID then
-        return
-    end
-
-    Entities:RememberTitleID(StoriesAddon.character,questTitle,questID)
+    if not questID then return end
 
     ---@type SoundData
     local soundData = {
@@ -1122,16 +879,11 @@ function StoriesAddon:QUEST_PROGRESS(_, manual)
 end
 
 function StoriesAddon:QUEST_COMPLETE(_, manual)
-    local questID, questTitle, questText, guid, targetName, isObjectOrItem, speakerKind, speakerID, sex, nativeSource = ReadQuestFields("QUEST_COMPLETE")
+    local questID, questTitle, questText, guid, targetName, isObjectOrItem, speakerKind, speakerID, sex = ReadQuestFields("QUEST_COMPLETE")
 
     Debug:Record("quest-complete", format("QUEST_COMPLETE: raw ID %s, title %q, NPC %q",
         tostring(questID or "nil"), questTitle or "", targetName or ""))
-    questID = ResolveQuestID(QUEST_EVENTS.QUEST_COMPLETE.questStage, questID, questTitle, targetName, questText)
-    if not questID then
-        return
-    end
-
-    Entities:RememberTitleID(StoriesAddon.character,questTitle,questID)
+    if not questID then return end
 
     -- print("QUEST_COMPLETE", questID, questTitle);
     ---@type SoundData
