@@ -2,7 +2,7 @@
 -- Catch regressions in event-time ID context, queuing, and Read After Close.
 local now, current = 100, { id = 101, title = "First Quest", npc = "Quest Giver" }
 local clips, scheduled = {}, {}
-local stageSource, stageText, lastFallback
+local panelType = 1
 local greetingOn, greetingStarts = false, 0
 local packLoads, packNotifications, earlyHooks, lateHooks = 0, 0, 0, 0
 local function eq(got, want, label)
@@ -15,10 +15,16 @@ _G.GetTitleText = function() return current.title end
 _G.GetQuestText = function() return "Offer " .. current.title end
 _G.GetProgressText = function() return "Progress " .. current.title end
 _G.GetRewardText = function() return "Reward " .. current.title end
-_G.GetQuestID = function() return current.id end
+_G.GetQuestID = function() error("obsolete quest ID accessor called") end
 _G.UnitName = function(unit) return unit == "npc" and current.npc end
 local liveGUID = "0xF130000309000001"
 _G.UnitGUID = function(unit) return unit == "npc" and liveGUID end
+_G.C_QuestLog = {GetQuestDialogInfo=function()
+    if panelType == nil then return nil end
+    local prefix = ({[1]="Offer ",[2]="Progress ",[3]="Reward "})[panelType]
+    return {panelType=panelType,questID=current.id,title=current.title,
+        text=prefix .. current.title,questGiverGUID=liveGUID}
+end}
 _G.StaticPopupDialogs, _G.OKAY = {}, "OK"
 _G.format = string.format -- WoW exposes this global alias; stock Lua 5.1 does not.
 
@@ -65,6 +71,7 @@ env = {
         GetNPCGUID = function() return liveGUID end,
         GetGUIDType = function() return 8 end,
         GetIDFromGUID = function() return 777 end,
+        GetCreatureIDFromGUID = function() return 777 end,
         GetSexForGUID = function() return 3 end,
         IsNPCObjectOrItem = function() return false end },
     Debug = { runtime = {}, Record = function(self, name, msg)
@@ -82,10 +89,7 @@ env = {
         HasPendingModules = function() return true end,
         LoadPresentModules = function() packLoads = packLoads + 1 end,
         GetLoadSummary = function() return { failed = 0, detected = 1, loaded = 1 } end,
-        GetQuestID = function(self, source, title, npc, words)
-            lastFallback = { source = source, title = title, npc = npc, words = words }
-            return title == "Fallback Quest" and 202 or nil
-        end,
+        GetQuestID = function() error("fuzzy identification is obsolete") end,
         GetQuestLogQuestGiverTypeAndID = function() return nil end },
     Options = { Initialize = function() end },
     GreetingFirst = { Setup = function() end,
@@ -104,9 +108,6 @@ SpokenEnv={Persistence={ModuleDB=function(_,name) assert(name=="Stories"); retur
     character={Stories={hasSeenGossipForNPC={},RecentQuestTitleToID={}}}}}
 local addon = VoiceOver.StoriesAddon
 eq(VoiceOver.Addon, addon, "legacy Stories controller alias")
-function addon:NoteLegacyQuestEvent(source, words)
-    stageSource, stageText = source, words
-end
 addon.OnAddonLoad.EarlyIntegration = function() earlyHooks = earlyHooks + 1 end
 addon.OnAddonLoad.LateIntegration = function() lateHooks = lateHooks + 1 end
 addon:Initialize()
@@ -152,14 +153,14 @@ eq(packNotifications, 1, "duplicate callback does not notify")
 env.Spoken = nil
 eq(table.getn(scheduled), 0, "watcher timers")
 local function fire(event)
+    panelType = ({QUEST_DETAIL=1,QUEST_PROGRESS=2,QUEST_COMPLETE=3})[event]
     local recorder, direct = addon.questEventRecorderFrame, addon.directEventFrame
     if recorder.registered[event] then recorder.scripts.OnEvent(recorder, event) end
     if direct.registered[event] then direct.scripts.OnEvent(direct, event) end
 end
 
 fire("QUEST_DETAIL")
-eq(stageSource, "accept", "offer ID context")
-eq(stageText, "Offer First Quest", "offer text context")
+eq(clips[1].data.text, "Offer First Quest", "native offer text")
 eq(total(), 1, "offer narration")
 eq(clips[1].data.questID, 101, "offer quest ID")
 eq(clips[1].data.unitGUID, liveGUID, "shared live GUID")
@@ -172,22 +173,21 @@ eq(total(), 1, "duplicate suppression")
 
 now = now + 1
 fire("QUEST_PROGRESS")
-eq(stageSource, "progress", "progress context")
 eq(clips[2].data.event, 2, "progress sound")
 eq(clips[2].data.text, "Progress First Quest", "progress text")
 
 now = now + 1
 fire("QUEST_COMPLETE")
-eq(stageSource, "complete", "completion context")
 eq(clips[3].data.event, 3, "completion sound")
 eq(clips[3].data.text, "Reward First Quest", "completion text")
 
 now = now + 1
 current = { id = 0, title = "Fallback Quest", npc = "Quest Giver" }
 fire("QUEST_DETAIL")
-eq(clips[4].data.questID, 202, "dialog fallback ID")
-eq(lastFallback.source, "accept", "fallback stage")
-eq(lastFallback.words, "Offer Fallback Quest", "fallback text")
+eq(total(), 3, "missing native ID must not guess")
+current.id = 202
+fire("QUEST_DETAIL")
+eq(clips[4].data.questID, 202, "native retry after missing ID")
 
 -- The last automatic stage wins while deferred; closing queues it once.
 now = now + 1
@@ -203,6 +203,7 @@ eq(total(), 5, "close enqueues last stage")
 eq(clips[5].data.event, 3, "last stage wins")
 eq(clips[5].data.questID, 303, "deferred ID")
 now = now + 1
+panelType=1
 addon:InvokeQuestHandler("QUEST_DETAIL", "manual", true)
 eq(total(), 6, "manual bypasses close hold")
 eq(clips[6].manual, true, "manual flag")
@@ -213,6 +214,7 @@ now = now + 1
 current = { id = 404, title = "Manual Quest", npc = "Quest Giver" }
 fire("QUEST_DETAIL")
 eq(total(), 6, "autoplay off")
+panelType=1
 addon:InvokeQuestHandler("QUEST_DETAIL", "manual", true)
 eq(total(), 7, "manual works with autoplay off")
 
