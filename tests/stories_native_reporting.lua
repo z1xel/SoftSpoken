@@ -24,7 +24,11 @@ StaticPopup_Show = function(key)
     popupText=edit.text
 end
 local currentQuestID = 77
-GetQuestID = function() return currentQuestID end
+local panelType
+C_QuestLog = {GetQuestDialogInfo=function()
+    if panelType then return {panelType=panelType,questID=currentQuestID} end
+end}
+GetQuestID = function() error("obsolete quest ID accessor called") end
 QuestFrameDetailPanel = {IsShown=function() return false end}
 QuestFrameProgressPanel = {IsShown=function() return false end}
 QuestFrameRewardPanel = {IsShown=function() return false end}
@@ -52,6 +56,7 @@ VoiceOver = setmetatable({
         GetNPCGUID=function() return "creature" end,
         GetGUIDType=function(_,guid) return guid=="object" and 9 or 1 end,
         GetIDFromGUID=function(_,guid) return guid=="object" and 99 or 44 end,
+        GetCreatureIDFromGUID=function(_,guid) return guid=="creature" and 44 or nil end,
     },
 }, {__index=_G})
 dofile("SoftSpoken/Modules/Stories/QuestEntities.lua")
@@ -79,26 +84,32 @@ eq(report:TargetForClip({questID=77,event=event.QuestComplete}),
 eq(report:TargetForClip({unitGUID="object"}),"object/99","report clip retains object identity")
 eq(report:TargetForClip({unitGUID="creature"}),"npc/44","report clip retains NPC identity")
 
+panelType=1
 QuestFrameDetailPanel.IsShown=function() return true end
 eq(report:CurrentTarget(),"quest/77/accept","visible offer reported")
 QuestFrameDetailPanel.IsShown=function() return false end
+panelType=2
 QuestFrameProgressPanel.IsShown=function() return true end
 eq(report:CurrentTarget(),"quest/77/progress","visible progress reported")
 QuestFrameProgressPanel.IsShown=function() return false end
+panelType=3
 QuestFrameRewardPanel.IsShown=function() return true end
 eq(report:CurrentTarget(),"quest/77/complete","visible reward reported")
 QuestFrameRewardPanel.IsShown=function() return false end
-eq(report:CurrentTarget(),"npc/44","no visible quest falls back to NPC")
+panelType=nil
+eq(report:CurrentTarget(),"npc/44","no native quest falls back to NPC")
+eq(report:TargetForClip({unitGUID="creature",speakerKind=1,speakerID=123}),"npc/123","captured ID wins over GUID")
 
 -- A missing audio recording must preserve the existing greyed-out Play button
 -- and title adjustment. QuestLog code must not create a Contribute icon.
 local overlayEnv=VoiceOver
 QuestLogFrame = {IsShown=function() return true end}
-QUESTS_DISPLAYED=2
-GetNumQuestLogEntries=function() return 2,2 end
+QUESTS_DISPLAYED=3
+GetNumQuestLogEntries=function() return 3,3 end
 local rows={
     {title="Missing Audio",id=101,audio=false},
     {title="Recorded Audio",id=102,audio=true},
+    {title="Loading Quest",id=nil},
 }
 GetQuestLogTitle=function(i)
     local row=rows[i]
