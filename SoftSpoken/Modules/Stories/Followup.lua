@@ -317,6 +317,8 @@ function Followup:Play(entry, message, sender, guid, npcID, asked)
         title = entry.title,
         text = message,
         unitGUID = guid,
+        speakerKind = speaker and Enums.GUID.Creature or nil,
+        speakerID = speaker,
         unitIsObjectOrItem = false,
         -- The queue's dedup key: the resolved file name, like any other clip.
         fileName = clip.fileName,
