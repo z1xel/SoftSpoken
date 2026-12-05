@@ -491,20 +491,16 @@ end
 assert(string.find(compendium, '[60516] = "Marrek Stromnur"', 1, true),
     "corpus NPC name for Marrek Stromnur must be preserved")
 local page = assert(io.open("SoftSpoken/Modules/Stories/Compendium/QuestPage.lua", "r")):read("*a")
-assert(string.find(page,'local MULTIPLE_LABEL="Multiple speakers possible"',1,true),
-    "Compendium should label ambiguous stages without pretending to know the speaker")
-assert(string.find(page,'local MULTIPLE_SPEAKERS_ICON = "Interface\\\\Icons\\\\INV_Misc_QuestionMark"',1,true),
-    "multiple speakers must use the native WoW question-mark icon")
-assert(string.find(page,'holder.icon:SetTexture(MULTIPLE_SPEAKERS_ICON)',1,true),
-    "native question-mark artwork must be painted into the portrait texture")
-assert(string.find(page,'PaintMultiple(holder,candidates)',1,true),
-    "multi-speaker stages must paint the neutral portrait")
-assert(string.find(page,'if candidates then name=title end',1,true),
-    "ambiguous label must never be supplied as an NPC name for audio")
-assert(string.find(page, "resolver:ForQuest(id,stage)", 1, true),
-    "Compendium and narrator must use shared stage resolver")
-assert(not string.find(page, "local function Speaker(id,stage)", 1, true),
-    "Compendium must not duplicate quest speaker selection")
+assert(string.find(page,"SpeakerResolver:ResolveQuest",1,true),
+    "Compendium must resolve one shared stage request")
+assert(string.find(page,"part.request=request",1,true),
+    "Compendium must retain the selected speaker")
+assert(string.find(page,"Play(f.request,stage)",1,true),
+    "Compendium playback consumes the stored selection")
+assert(not string.find(page,"MakeGUID",1,true),
+    "Compendium must not fabricate live unit GUIDs")
+assert(not string.find(page,"PaintMultiple",1,true),
+    "representative speaker replaces ambiguous portrait")
 local voiceSource = assert(io.open("SoftSpoken/Modules/Stories/QuestRuntime.lua", "r")):read("*a")
 assert(not string.find(voiceSource, "PortraitSpeakerGUID", 1, true),
     "live quest dialogs must not independently capture a portrait GUID")
