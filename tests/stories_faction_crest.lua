@@ -85,6 +85,8 @@ local function prep(id, faceless)
     return Player:Prepare({
         event=VoiceOver.Enums.SoundEvent.QuestAccept, questID=id,
         unitIsObjectOrItem=faceless,
+        speakerResolved=true,speakerKind=id==123 and "Creature" or nil,
+        speakerID=id==123 and 448 or nil,
         name="Sample quest giver", fileName="123-accept", filePath="sample.mp3",
     }).present.portrait
 end
@@ -101,7 +103,7 @@ expect(quest.fallback.texCoord[4],1,"crest uncropped bottom")
 -- A completion must use the indexed quest ender, not the quest giver.
 SpokenQuestsCompendium={quests={[123]={ender=777}}}
 local completion=Player:Prepare({event=VoiceOver.Enums.SoundEvent.QuestComplete,
-    questID=123,name="Quest giver",fileName="123-complete",filePath="sample.mp3"})
+    questID=123,name="Quest giver",speakerKind="Creature",speakerID=777,speakerResolved=true,fileName="123-complete",filePath="sample.mp3"})
 expect(completion.present.portrait.creatureID,777,"completion narrator uses quest ender")
 expect(completion.present.portrait.displayID,770,"completion narrator gets ender display")
 local original=prep(345)
@@ -122,6 +124,8 @@ expect(live.kind,"creature","captured live NPC uses ClassicAPI")
 expect(live.creatureID,448,"captured speaker supplies portrait")
 expect(prep(345).kind,"texture","name-only clip must not acquire a new creature ID")
 expect(live.fallback.texture,ALLIANCE,"live NPC fallback is faction crest")
+local unresolved=Player:Prepare({event=1,questID=123,speakerResolved=true,unitGUID="npc:448"})
+expect(unresolved.present.portrait.kind,"texture","unresolved live source never borrows an indexed or later speaker")
 UnitName=nil
 UnitGUID=nil
 C_CreatureInfo.GetCreatureID=nil
