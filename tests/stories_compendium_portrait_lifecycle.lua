@@ -13,6 +13,7 @@ end
 local function Frame(kind,parent)
     local f={kind=kind or "Frame",parent=parent,shown=true,scripts={},height=400,width=400}
     local methods={}
+    function methods:RegisterEvent(name) self.events=self.events or {};self.events[name]=true end
     function methods:SetScript(name,fn) self.scripts[name]=fn end
     function methods:GetScript(name) return self.scripts[name] end
     function methods:CreateTexture() return Frame("Texture",self) end
@@ -62,6 +63,7 @@ local function Frame(kind,parent)
     return f
 end
 CreateFrame=function(kind,name,parent) return Frame(kind,parent) end
+C_Item={GetItemIconByID=function() return nil end}
 UnitName=function(unit) return unit=="player" and "Player" or nil end
 UnitClass=function() return "Mage" end
 UnitRace=function() return "Human" end
