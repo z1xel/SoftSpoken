@@ -17,7 +17,8 @@ _G.GetProgressText = function() return "Progress " .. current.title end
 _G.GetRewardText = function() return "Reward " .. current.title end
 _G.GetQuestID = function() return current.id end
 _G.UnitName = function(unit) return unit == "npc" and current.npc end
-_G.UnitGUID = function(unit) return unit == "npc" and "creature:777" end
+local liveGUID = "0xF130000309000001"
+_G.UnitGUID = function(unit) return unit == "npc" and liveGUID end
 _G.StaticPopupDialogs, _G.OKAY = {}, "OK"
 _G.format = string.format -- WoW exposes this global alias; stock Lua 5.1 does not.
 
@@ -56,9 +57,15 @@ env = {
     Version = { IsAnyLegacy = true, IsLegacyVanilla = true,
         IsBelowLegacyVersion = function() return true end },
     Enums = { SoundEvent = { QuestAccept = 1, QuestProgress = 2, QuestComplete = 3 },
-        GossipFrequency = { OncePerNPC = 1, Never = 0 }, GUID = { Item = 4000 } },
+        GossipFrequency = { OncePerNPC = 1, Never = 0 }, GUID = {
+            Item = 4000, Creature = 8, GameObject = 11, Player = 2,
+            CanHaveID = function(_, kind) return kind == 8 or kind == 11 end,
+            IsCreature = function(_, kind) return kind == 8 end } },
     Utils = { GetNPCName = function() return current.npc end,
-        GetNPCGUID = function() return nil end,
+        GetNPCGUID = function() return liveGUID end,
+        GetGUIDType = function() return 8 end,
+        GetIDFromGUID = function() return 777 end,
+        GetSexForGUID = function() return 3 end,
         IsNPCObjectOrItem = function() return false end },
     Debug = { runtime = {}, Record = function(self, name, msg)
         self.runtime.stage, self.runtime.message = name, msg
@@ -155,7 +162,11 @@ eq(stageSource, "accept", "offer ID context")
 eq(stageText, "Offer First Quest", "offer text context")
 eq(total(), 1, "offer narration")
 eq(clips[1].data.questID, 101, "offer quest ID")
-eq(clips[1].data.portraitGUID, "creature:777", "live portrait")
+eq(clips[1].data.unitGUID, liveGUID, "shared live GUID")
+eq(clips[1].data.speakerKind, 8, "captured speaker kind")
+eq(clips[1].data.speakerID, 777, "captured speaker template")
+eq(clips[1].data.npcSex, 3, "captured sex")
+eq(clips[1].data.portraitGUID, nil, "no separate portrait identity")
 fire("QUEST_DETAIL")
 eq(total(), 1, "duplicate suppression")
 
