@@ -322,6 +322,7 @@ GetQuestText = function() return "Legacy details" end
 GetProgressText = function() return "Legacy progress" end
 GetRewardText = function() return "Legacy reward" end
 
+dofile("SoftSpoken/Modules/Stories/SpeakerResolver.lua")
 dofile("SoftSpoken/Modules/Stories/QuestRuntime.lua")
 local stories = VoiceOver.StoriesAddon
 stories.NoteLegacyQuestEvent = function(_, stage, text)
