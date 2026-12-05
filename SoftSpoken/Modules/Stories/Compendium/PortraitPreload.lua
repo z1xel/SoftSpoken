@@ -27,7 +27,9 @@ local function Speaker(questID,stage)
     local resolver = VoiceOver and VoiceOver.SpeakerResolver
     local enums = VoiceOver and VoiceOver.Enums and VoiceOver.Enums.GUID
     if not resolver or not enums then return nil end
-    local kind,creatureID = resolver:ForQuest(questID,stage)
+    local request = resolver:ResolveQuest({questID=questID,
+        event=SSCQuestEntities.Stages:Event(stage)},true)
+    local kind,creatureID = request.speakerKind,request.speakerID
     if kind and enums:IsCreature(kind) then return ID(creatureID) end
 end
 
