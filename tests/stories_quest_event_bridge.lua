@@ -107,7 +107,6 @@ env = {
 }
 VoiceOver = setmetatable(env, { __index = _G })
 dofile("SoftSpoken/Modules/Stories/QuestEntities.lua")
-dofile("SoftSpoken/Modules/Stories/SpeakerResolver.lua")
 assert(loadfile("SoftSpoken/Modules/Stories/QuestRuntime.lua"))()
 local namespace = {profile=VoiceOver.StoriesProfileDefaults,RegisterCallback=function() end}
 SpokenEnv={Persistence={ModuleDB=function(_,name) assert(name=="Stories"); return namespace end,
