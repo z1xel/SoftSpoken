@@ -7,7 +7,7 @@ local function expectState(expected, why)
     assert(state == expected and reason == why,
         "unexpected startup state: " .. tostring(state) .. "/" .. tostring(reason))
 end
-local function setup(fail, blocked, recursive)
+local function setup(fail, blocked, recursive, missingAPI)
     calls, messages, modes, late = {}, {}, {}, {}
     opened, reloads = 0, 0
     SlashCmdList = {}
@@ -51,6 +51,20 @@ local function setup(fail, blocked, recursive)
         end
         if failure == "Migration" then error("import failed") end
     end }
+    local noop = function() end
+    SoundUtils = {BackendError=function() return nil end}
+    UnitGUID = noop
+    C_QuestLog = {GetQuestDialogInfo=not missingAPI and noop or nil,
+        GetQuestIDForLogIndex=noop,GetTitleForQuestID=noop,RequestLoadQuestByID=noop,IsOnQuest=noop}
+    GetQuestsCompleted = noop
+    C_CreatureInfo = {GetCreatureID=noop,GetCreatureInfoByID=noop,RequestLoadCreatureByID=noop}
+    SetPortraitTextureFromCreatureDisplayID = noop
+    C_Item = {GetItemIconByID=noop}
+    C_GossipInfo = {GetOptions=noop,SelectOption=noop,SelectOptionByIndex=noop}
+    C_Timer = {After=noop}
+    RunNextFrame = noop
+    C_DurationUtil = {CreateDuration=noop}
+    Enum = {StatusBarInterpolation={},StatusBarTimerDirection={}}
     SpokenEnv = setmetatable({ UpgradeGuard = { CanStart = function() return not conflict end } }, { __index = _G })
     assert(loadfile("SoftSpoken/Startup.lua"))()
     startup = SpokenEnv.StartupController
@@ -76,6 +90,15 @@ local function setup(fail, blocked, recursive)
 end
 
 local full = "Migration,Core,Stories,Places,Writings,Finalize"
+setup(nil,nil,false,true)
+expectState("blocked","classicapi")
+assert(#calls == 0 and string.find(messages[1],"C_QuestLog.GetQuestDialogInfo",1,true))
+assert(not startup:Start("dev"),"DEV must not bypass missing native dependency")
+assert(#calls == 0)
+C_QuestLog.GetQuestDialogInfo=function() end
+assert(startup:Start("normal"))
+expectState("running")
+assert(table.concat(calls,",")==full,"dependency recovery initializes once")
 setup(nil,nil,true)
 assert(table.concat(calls, ",") == full)
 assert(table.getn(messages) == 0 and Persistence.startupComplete == true)
