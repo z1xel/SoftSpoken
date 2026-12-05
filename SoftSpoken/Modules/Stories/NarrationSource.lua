@@ -113,8 +113,13 @@ end
 
 local function PortraitFor(soundData)
     -- Speaker resolution must never interrupt a narration clip.
-    local ok, kind, speakerID = pcall(SpeakerResolver.ForSound, SpeakerResolver, soundData)
-    if not ok then kind, speakerID = nil, nil end
+    local kind, speakerID = soundData.speakerKind, soundData.speakerID
+    -- Unmigrated external/legacy requests still use the existing adapter.
+    if not soundData.speakerResolved and kind == nil then
+        local ok
+        ok, kind, speakerID = pcall(SpeakerResolver.ForSound, SpeakerResolver, soundData)
+        if not ok then kind, speakerID = nil, nil end
+    end
     if soundData.unitIsObjectOrItem or (kind and not Enums.GUID:IsCreature(kind)) then
         return Faceless(soundData)
     end
