@@ -450,10 +450,7 @@ function NarratorWindow:UpdateProgress()
     local playing = SoundQueue:IsPlaying(clip)
     local startedAt = tonumber(clip.playbackStartedAt)
     local length = tonumber(clip.length)
-    local native = C_DurationUtil and type(C_DurationUtil.CreateDuration) == "function"
-        and type(progress.bar.SetTimerDuration) == "function"
-        and Enum and Enum.StatusBarInterpolation and Enum.StatusBarTimerDirection
-    if playing and native and startedAt and length and length > 0 then
+    if playing and startedAt and length and length > 0 then
         local attempt = clip.playbackAttempt
         if progress.clip ~= clip or progress.attempt ~= attempt
             or (progress.mode ~= "native" and progress.mode ~= "capped") then
@@ -493,8 +490,7 @@ function NarratorWindow:UpdateProgress()
         end
         progress.spark:Show()
     else
-        -- Pause/hold, completed voice, or ClassicAPI before v1.19: display
-        -- only the queue's current estimate; never pretend it is seeking.
+        -- Pause/hold or completed voice: show the queue's current estimate.
         StaticProgress(progress, fraction)
         progress.clip, progress.attempt = clip, clip and clip.playbackAttempt
         progress.spark:SetShown(playing)
