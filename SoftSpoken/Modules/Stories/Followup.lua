@@ -309,9 +309,6 @@ function Followup:Play(entry, message, sender, guid, npcID, asked)
         return false
     end
     local speaker = entry.line.speaker or npcID
-    if not guid and speaker then
-        guid = Utils:MakeGUID(Enums.GUID.Creature, speaker)
-    end
     ---@type SoundData
     local soundData = {
         event = Enums.SoundEvent.QuestFollowup,
@@ -319,6 +316,7 @@ function Followup:Play(entry, message, sender, guid, npcID, asked)
         title = entry.title,
         text = message,
         unitGUID = guid,
+        speakerResolved = true,
         speakerKind = speaker and Enums.GUID.Creature or nil,
         speakerID = speaker,
         unitIsObjectOrItem = false,
