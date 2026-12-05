@@ -22,6 +22,7 @@ local event = {
     QuestAccept=1, QuestProgress=2, QuestComplete=3,
     QuestGreeting=4, Gossip=5, QuestFollowup=6,
     IsGossipEvent=function(self,id) return id==4 or id==5 end,
+    IsQuestEvent=function(self,id) return id==1 or id==2 or id==3 end,
 }
 VoiceOver = setmetatable({
     QuestDialogue = {
@@ -119,3 +120,12 @@ local unavailable=PlayQuestLog(101)
 eq(unavailable.present.transcript,nil,"unavailable dialogue service does not block audio")
 eq(legacyCalls,0,"obsolete Contribute helper never used")
 print("PASS: quest-log subtitles use independent dialogue service without audio regression")
+
+local ordinary={event=event.QuestAccept,questID=101}
+local count=preparations
+eq(player:PlayNow(ordinary),true,"unprepared manual playback retained")
+eq(preparations,count+1,"unprepared manual playback resolves once")
+VoiceOver.Debug.IsMockingMissingVoice=function() return true end
+local prepared={event=event.QuestAccept,questID=101,filePath="sample.mp3",fileName="sample"}
+eq(player:PlayNow(prepared,true),false,"developer mock blocks even a previously prepared request")
+eq(preparations,count+1,"mock does not trigger a fresh lookup")
