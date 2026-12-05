@@ -1458,19 +1458,7 @@ function DataModules:PrepareSound(soundData)
         return names
     end
     if self:ResolveSoundFile(soundData, nil, Candidates) then
-        -- Grade the recording actually selected, in its own pack. A generic
-        -- take is not evidence of speaker-specific casting.
-        local match = 0
-        if stage and soundData.module and soundData.speakerID then
-            local exact, giver = Assignments(soundData.module)
-            local function IsSelected(stem)
-                return stem and (soundData.fileName == stem or
-                    soundData.fileName == self:AddPlayerGenderToFilename(stem))
-            end
-            if IsSelected(exact) then match = 2
-            elseif IsSelected(giver) then match = 1 end
-        end
-        return true, nil, match
+        return true
     end
     soundData.fileName = line
 
