@@ -4,77 +4,6 @@ setfenv(1, VoiceOver)
 -- are installed in Environment.lua before any other Quests implementation
 -- files load, so top-level frames also receive the Core wrappers.
 
-if not GetQuestID then
-    local questStage, text
-    local selectedQuest -- ClassicAPI gossip selection, valid only for this quest conversation.
-    local GetTitleText = GetTitleText -- Store original function before EQL3 overrides it
-
-    -- QuestRuntime.lua captures the selected quest while the gossip list and its
-    -- authoritative ClassicAPI quest IDs are still available.
-    function StoriesAddon:NoteClassicQuestSelection(id, title, npcName, kind)
-        if not Version.IsLegacyVanilla or type(id) ~= "number" or id <= 0 or
-           type(title) ~= "string" or title == "" then
-            return
-        end
-        selectedQuest = { id = id, title = title, npcName = npcName or "", kind = kind }
-    end
-
-    function StoriesAddon:ClearClassicQuestSelection()
-        selectedQuest = nil
-    end
-
-    -- Told by QuestRuntime.lua's QuestIDFor just before it asks which quest this is.
-    function StoriesAddon:NoteLegacyQuestEvent(eventStage, eventText)
-        questStage = eventStage
-        text = eventText
-    end
-
-    function GetQuestID()
-        if not questStage then return 0 end
-        local title = GetTitleText()
-        if type(title) ~= "string" or title == "" then return 0 end
-        local npcName = Utils:GetNPCName() or ""
-
-        -- Exact selected quest from ClassicAPI, never inferred from an arbitrary
-        -- gossip list. Verify title, NPC, and accept-vs-turn-in context.
-        if selectedQuest and selectedQuest.title == title and
-           (selectedQuest.npcName == "" or selectedQuest.npcName == npcName) and
-           ((questStage == "accept" and selectedQuest.kind == "available") or
-            (questStage ~= "accept" and selectedQuest.kind == "active")) then
-            return selectedQuest.id
-        end
-
-        -- A progress/turn-in quest is already in the log. Only trust a title
-        -- when exactly one distinct positive real ID matches; duplicated
-        -- titles fall back to Spoken's existing NPC/text-aware resolver.
-        if questStage ~= "accept" and C_QuestLog and
-           type(C_QuestLog.GetQuestIDForLogIndex) == "function" and GetNumQuestLogEntries then
-            local matchedID
-            local entries = GetNumQuestLogEntries() or 0
-            for i = 1, entries do
-                local logTitle, _, _, isHeader = GetQuestLogTitle(i)
-                if not isHeader and logTitle == title then
-                    local id = C_QuestLog.GetQuestIDForLogIndex(i)
-                    if type(id) == "number" and id > 0 then
-                        if matchedID and matchedID ~= id then
-                            matchedID = nil
-                            break
-                        end
-                        matchedID = id
-                    end
-                end
-            end
-            if matchedID then return matchedID end
-        end
-
-        if Utils:IsNPCPlayer() then
-            -- Shared quest: keep upstream's original handling.
-            return 0
-        end
-        return DataModules:GetQuestID(questStage, title, npcName, text or "") or 0
-    end
-end
-
 if not QUESTS_DISPLAYED then
     if QuestLogScrollFrame then
         QUESTS_DISPLAYED = getn(QuestLogScrollFrame.buttons)
@@ -116,30 +45,13 @@ end
 -- There is no suggestedGroup or isDaily return in this client. The normalized
 -- frequency is therefore always 1, exactly as the previous 1.12 adapter
 -- returned; do not infer daily status from questTag or later-client APIs.
--- Recover IDs via ClassicAPI, then existing DataModules/title history.
--- A stable negative ID is only a UI placeholder for an unresolved quest.
-local dummyQuestIDMap={NEXT=-1}
 local oldGetQuestLogTitle=GetQuestLogTitle -- Capture before EQL3 changes the quest-log UI.
 function GetQuestLogTitle(questIndex)
     local title,level,questTag,isHeader,isCollapsed,isComplete=oldGetQuestLogTitle(questIndex)
     local questID
-    if not isHeader and C_QuestLog and
-       type(C_QuestLog.GetQuestIDForLogIndex)=="function" then
-        questID=C_QuestLog.GetQuestIDForLogIndex(questIndex)
-    end
-    if type(questID)~="number" or questID<=0 then
-        questID=DataModules:GetQuestID("accept",title,"","")
-    end
-    if not questID and StoriesAddon.character then
-        questID=_G.SSCQuestEntities:FindRecentTitleID(StoriesAddon.character,title)
-    end
-    if not questID then
-        questID=dummyQuestIDMap[title]
-        if not questID then
-            questID=dummyQuestIDMap.NEXT
-            dummyQuestIDMap.NEXT=dummyQuestIDMap.NEXT-1
-            dummyQuestIDMap[title]=questID
-        end
+    if not isHeader then
+        local id = C_QuestLog.GetQuestIDForLogIndex(questIndex)
+        if type(id) == "number" and id > 0 and id == math.floor(id) then questID = id end
     end
     return title,level,nil,isHeader,isCollapsed,isComplete,1,questID
 end
