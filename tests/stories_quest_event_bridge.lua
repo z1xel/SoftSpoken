@@ -232,6 +232,8 @@ for _, dead in ipairs({ "PollAutomaticQuest", "AUTO_POLL_INTERVAL",
     "questSnapshot", "autoQuestState", "autoQuestTicker" }) do
     assert(not string.find(code, dead, 1, true), "obsolete watcher reference: " .. dead)
 end
-assert(string.find(code, "pcall(QuestIDFor, event)", 1, true),
-    "missing event-time Vanilla quest ID context")
+assert(string.find(code, "Stages:ReadDialog(event)", 1, true),
+    "missing native event-time quest identity")
+assert(not string.find(code, "pcall(QuestIDFor, event)", 1, true),
+    "obsolete event-time ID workaround remains")
 print("PASS: Vanilla quest events, IDs, dedup, portrait, defer, manual and greeting without watcher")
