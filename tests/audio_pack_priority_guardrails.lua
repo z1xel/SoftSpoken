@@ -322,7 +322,6 @@ GetQuestText = function() return "Legacy details" end
 GetProgressText = function() return "Legacy progress" end
 GetRewardText = function() return "Legacy reward" end
 
-dofile("SoftSpoken/Modules/Stories/SpeakerResolver.lua")
 dofile("SoftSpoken/Modules/Stories/QuestRuntime.lua")
 local stories = VoiceOver.StoriesAddon
 stories.NoteLegacyQuestEvent = function(_, stage, text)
@@ -404,7 +403,6 @@ expect(queued.unitGUID, questGUID)
 expect(queued.speakerID, 4947)
 expect(queued.npcSex, 3)
 expect(queued.speakerKind, Enums.GUID.Creature)
-dofile("SoftSpoken/Modules/Stories/SpeakerResolver.lua")
 local capturedKind, capturedID = queued.speakerKind,queued.speakerID
 expect(capturedKind, queued.speakerKind)
 expect(capturedID, queued.speakerID)
@@ -497,7 +495,7 @@ print("PASS: language-local casting, ordered alternatives, explicit defaults and
 
 
 -- S1-S4: use the real resolver and pack reader, not a mock ranking routine.
-local R=VoiceOver.SpeakerResolver
+local R=modules
 SpokenQuestsCompendium=SpokenQuestsCompendium or {}
 SpokenQuestsCompendium.quests=SpokenQuestsCompendium.quests or {}
 SpokenQuestsCompendium.quests[1220]={starters={1111,4947},ender=4947}
@@ -509,12 +507,12 @@ record.variants={
 native.NativeAudio.recordings["1220-accept-specific"]={duration=17}
 -- Selection traverses assignments and prepares only the winning request.
 local calls, names = 0, 0
-local originalPrepare, originalName = modules.PrepareSound, R.Name
+local originalPrepare, originalName = modules.PrepareSound, R.GetObjectName
 modules.PrepareSound=function(self,data)
     calls=calls+1
     return originalPrepare(self,data)
 end
-R.Name=function(self,...)
+R.GetObjectName=function(self,...)
     names=names+1
     return originalName(self,...)
 end
@@ -522,7 +520,7 @@ record.variants[2]={recording="ineligible-specific",speakers={{kind="creature",i
 native.NativeAudio.recordings["ineligible-specific"]={duration=19}
 record.variants[3]={recording="unknown-sex-specific",speakers={{kind="creature",id=1111,bodies={"human-female"}}}}
 native.NativeAudio.recordings["unknown-sex-specific"]={duration=20}
-local request,voiced=R:ResolveQuest({questID=1220,event=soundEvent.QuestAccept,title="Quest 1220"})
+local request,voiced=R:PrepareQuest({questID=1220,event=soundEvent.QuestAccept,title="Quest 1220"})
 assert(voiced)
 expect(request.speakerID,4947)
 expect(request.unitGUID,nil)
@@ -532,12 +530,12 @@ expect(calls,1)
 expect(names,1)
 expect(request.fileName,"1220-accept-specific")
 modules.PrepareSound=originalPrepare
-R.Name=originalName
+R.GetObjectName=originalName
 expect(request.fileName,"1220-accept-specific")
 -- Preferred language outranks a speaker-specific take in fallback language.
 other.SoundLengthLookupByFileName["1220-accept"]=23
 VoiceOver.Language.ResolutionOrder=function() return {"deDE","enUS"} end
-request,voiced=R:ResolveQuest({questID=1220,event=soundEvent.QuestAccept,title="Quest 1220"})
+request,voiced=R:PrepareQuest({questID=1220,event=soundEvent.QuestAccept,title="Quest 1220"})
 assert(voiced)
 expect(request.speakerID,1111)
 assert(modules:PrepareSound(request))
@@ -546,7 +544,7 @@ expect(request.language,"deDE")
 other.SoundLengthLookupByFileName["1220-accept"]=nil
 native.NativeAudio.recordings["1220-accept-specific"]=nil
 VoiceOver.Language.ResolutionOrder=function() return {"enUS","deDE"} end
-request,voiced=R:ResolveQuest({questID=1220,event=soundEvent.QuestAccept,title="Quest 1220"})
+request,voiced=R:PrepareQuest({questID=1220,event=soundEvent.QuestAccept,title="Quest 1220"})
 assert(voiced)
 expect(request.speakerID,1111)
 expect(request.fileName,"1220-accept")
@@ -554,7 +552,7 @@ expect(request.fileName,"1220-accept")
 other.QuestFileLookupByNPCID["1220-accept"]={[4947]="german-giver"}
 other.SoundLengthLookupByFileName["german-giver"]=22
 VoiceOver.Language.ResolutionOrder=function() return {"deDE","enUS"} end
-request,voiced=R:ResolveQuest({questID=1220,event=soundEvent.QuestAccept,title="Quest 1220"})
+request,voiced=R:PrepareQuest({questID=1220,event=soundEvent.QuestAccept,title="Quest 1220"})
 assert(voiced)
 expect(request.speakerID,4947)
 expect(request.fileName,"german-giver")
@@ -563,7 +561,7 @@ expect(request.language,"deDE")
 record.variants[1].recording="../invalid"
 native.NativeAudio.recordings["../invalid"]={duration=12}
 VoiceOver.Language.ResolutionOrder=function() return {"enUS","deDE"} end
-request,voiced=R:ResolveQuest({questID=1220,event=soundEvent.QuestAccept,title="Quest 1220"})
+request,voiced=R:PrepareQuest({questID=1220,event=soundEvent.QuestAccept,title="Quest 1220"})
 assert(voiced)
 expect(request.speakerID,1111)
 expect(request.fileName,"1220-accept")
