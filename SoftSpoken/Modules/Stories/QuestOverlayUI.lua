@@ -149,41 +149,31 @@ end
 -- data modules have not loaded: there is no giver to ask about yet, and a redraw tries again.
 local primed = {}
 
-local function PrimeGiver(questID)
-    if primed[questID] then return end
-    local kind, id = DataModules:GetQuestLogQuestGiverTypeAndID(questID)
-    if not kind then return end
-    if not Enums.GUID:IsCreature(kind) then
-        primed[questID] = true -- An object/item never needs a creature query.
-        return
-    end
-    id = tonumber(id)
-    if not id or id <= 0 or math.floor(id) ~= id then return end
-    -- A rejected native query remains retryable; Core owns the shared cache.
+local function ResolveQuest(questID,title,origin)
+    return SpeakerResolver:ResolveQuest({
+        event=Enums.SoundEvent.QuestAccept,questID=questID,title=title,
+        origin=origin or "the quest log's Play button",
+    })
+end
+
+local function PrimeGiver(request)
+    local kind,id=request.speakerKind,request.speakerID
+    if not kind or not Enums.GUID:IsCreature(kind) or not id or primed[id] then return end
     if rawget(_G, "SoftSpokenClassicPortraits") == false then return end
     local ok, accepted = pcall(Spoken.RequestCreatureAppearance, Spoken, id)
-    if ok and accepted then primed[questID] = true end
+    if ok and accepted then primed[id] = true end
 end
 
 --- What a play button does when it is clicked, for whichever quest it currently stands for.
 --- Shared by the buttons in the quest log, the objective tracker and the one in the quest details
 --- view. `origin` names the screen for the debug log.
-function QuestOverlayUI:BindPlayButton(playButton, questID, soundTitle, origin)
-    PrimeGiver(questID)
+function QuestOverlayUI:BindPlayButton(playButton, questID, soundTitle, origin, request)
+    request = request or ResolveQuest(questID,soundTitle,origin)
+    PrimeGiver(request)
     playButton:SetScript("OnClick", function(self)
         if not self.soundData then
-            local type, id = DataModules:GetQuestLogQuestGiverTypeAndID(questID)
-            self.soundData = {
-                event = Enums.SoundEvent.QuestAccept,
-                questID = questID,
-                name = id and DataModules:GetObjectName(type, id) or "Unknown Name",
-                title = soundTitle,
-                unitGUID = id and Enums.GUID:CanHaveID(type) and Utils:MakeGUID(type, id) or nil,
-                -- A poster or an item has no face to draw: the line shows a notice, as the dialog's does.
-                unitIsObjectOrItem = id ~= nil and not Enums.GUID:IsCreature(type),
-                -- For the debug log: which screen queued it.
-                origin = origin or "the quest log's Play button",
-            }
+            self.soundData = {}
+            for key,value in pairs(request) do self.soundData[key]=value end
         end
 
         local soundData = self.soundData
@@ -286,13 +276,13 @@ function QuestOverlayUI:AddStopReplay(playButton, questID)
     playButton:SetScript("OnLeave", function() GameTooltip:Hide() end)
 end
 
-function QuestOverlayUI:UpdatePlayButton(soundTitle, questID, questLogTitleFrame, normalText, questCheck)
+function QuestOverlayUI:UpdatePlayButton(soundTitle, questID, questLogTitleFrame, normalText, questCheck, request)
     local playButton = self.questPlayButtons[questID]
     playButton:SetParent(questLogTitleFrame:GetParent())
     playButton:SetFrameLevel(questLogTitleFrame:GetFrameLevel() + 2)
 
     QuestOverlayUI:UpdateQuestTitle(questLogTitleFrame, playButton, normalText, questCheck, soundTitle)
-    self:BindPlayButton(playButton, questID, soundTitle)
+    self:BindPlayButton(playButton, questID, soundTitle,nil,request)
 end
 
 function QuestOverlayUI:Update()
@@ -339,8 +329,9 @@ function QuestOverlayUI:Update()
             end
 
             local playButton = self.questPlayButtons[questID]
-            if DataModules:PrepareSound({ event = Enums.SoundEvent.QuestAccept, questID = questID }) then
-                self:UpdatePlayButton(title, questID, questLogTitleFrame, normalText, questCheck)
+            local request,voiced=ResolveQuest(questID,title)
+            if voiced then
+                self:UpdatePlayButton(title, questID, questLogTitleFrame, normalText, questCheck,request)
                 playButton:Enable()
             else
                 -- Unrecorded quests keep their disabled Play button in the
