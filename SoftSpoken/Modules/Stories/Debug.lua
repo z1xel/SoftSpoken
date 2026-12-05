@@ -100,6 +100,7 @@ end
 function Debug:DeveloperRows(layout)
     -- A dialog already open shows the change at once: its buttons ask DataModules again.
     local function Refresh()
+        if SSCQuestsTab and SSCQuestsTab.InvalidateVoiceCache then SSCQuestsTab:InvalidateVoiceCache() end
         local names = { "ContributeButton", "DialogPlayButton" }
         for _, name in ipairs(names) do
             local button = rawget(VoiceOver, name)
