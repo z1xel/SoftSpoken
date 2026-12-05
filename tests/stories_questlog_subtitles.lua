@@ -17,7 +17,7 @@ local textByID = {
 -- The narrator must work without the Compendium UI.
 SSCQuestPage = nil
 SSCQuestFactionCrest = { Resolve=function() return "Crest" end }
-local legacyCalls = 0
+local legacyCalls,preparations = 0,0
 local event = {
     QuestAccept=1, QuestProgress=2, QuestComplete=3,
     QuestGreeting=4, Gossip=5, QuestFollowup=6,
@@ -31,14 +31,15 @@ VoiceOver = setmetatable({
         end,
     },
     Enums = { SoundEvent=event, GUID={IsCreature=function() return true end} },
-    SpeakerResolver = {ForSound=function() return nil,nil end},
     Contribute = {QuestLogDescription=function()
         legacyCalls=legacyCalls+1
         return "Obsolete text."
     end},
     L = { OPT_REPORT_PROBLEM="Report" },
+    Debug={IsMockingMissingVoice=function() return false end},
     DataModules = {
         PrepareSound=function(self, clip)
+            preparations=preparations+1
             clip.fileName = tostring(clip.questID) .. "-accept"
             clip.filePath = "Interface\\AddOns\\TestAudio\\Sound.mp3"
             clip.length = 5
@@ -55,7 +56,10 @@ local function PlayQuestLog(id)
     -- The quest-log button's SoundData shape: no text field.
     local clip = { event=event.QuestAccept, questID=id, title="Test Quest",
         name="Quest Giver", origin="the quest log's Play button" }
-    eq(player:PlayNow(clip),true,"audio starts for quest-log button")
+    VoiceOver.DataModules:PrepareSound(clip)
+    local count=preparations
+    eq(player:PlayNow(clip,true),true,"audio starts for prepared quest-log button")
+    eq(preparations,count,"prepared playback does not resolve audio again")
     eq(played[#played],clip,"same clip delivered to shared queue")
     return clip
 end
