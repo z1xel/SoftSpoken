@@ -113,15 +113,8 @@ end
 local layoutRecheckPending
 function QuestOverlayUI:ScheduleLayoutRecheck()
     if layoutRecheckPending then return end
-    -- Prefer ClassicAPI's RunNextFrame when available; if no supported
-    -- one-shot scheduler exists on this 1.12 client, keep the immediate hook.
-    local schedule = RunNextFrame
-    if type(schedule) ~= "function" and C_Timer and type(C_Timer.After) == "function" then
-        schedule = function(callback) C_Timer.After(0, callback) end
-    end
-    if type(schedule) ~= "function" then return end
     layoutRecheckPending = true
-    schedule(function()
+    RunNextFrame(function()
         layoutRecheckPending = nil
         QuestOverlayUI:RecheckVisibleRowLayouts()
     end)
