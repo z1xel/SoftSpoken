@@ -34,17 +34,17 @@ Addon = StoriesAddon
 
 StoriesAddon.OnAddonLoad = {}
 
--- Store original function before EQL3 (Extended Quest Log 3) overrides it and starts prepending quest level
-local GetTitleText = GetTitleText
+local function IsFrameVisible(frame)
+    if not frame then return false end
+    if frame.IsVisible then return frame:IsVisible() end
+    return frame:IsShown()
+end
 
--- The open quest's title, or "" if none is available from the 1.12
--- client: lookup keys cannot be nil.
 local NoteGossipPage
 local Entities=assert(_G.SSCQuestEntities)
 local Stages=Entities.Stages
 
--- Each quest event's line: the sound it is keyed by, the data module's name for the
--- interaction, and the global its text is read from.
+-- Each native quest event's canonical sound and stage.
 local QUEST_EVENTS={}
 for _,key in ipairs(Stages:Keys()) do
     local spec=Stages:Get(key)
@@ -72,20 +72,16 @@ local function ReadSpeaker(dialog)
             kind = nil
         end
     end
-    if not kind then return nil, name, isObjectOrItem end
+    if not kind then
+        if dialog then return nil, nil, false end
+        return nil, name, isObjectOrItem
+    end
 
     isObjectOrItem = kind == Enums.GUID.GameObject or kind == Enums.GUID.Item
-    if Enums.GUID:CanHaveID(kind) then
-        -- A live creature can have a different template from its spawn GUID.
-        if Enums.GUID:IsCreature(kind) and C_CreatureInfo and
-            type(C_CreatureInfo.GetCreatureID) == "function" then
-            local ok, id = pcall(C_CreatureInfo.GetCreatureID, guid)
-            if ok and type(id) == "number" and id > 0 then speakerID = id end
-        end
-        if not speakerID and Utils.GetIDFromGUID then
-            local ok, id = pcall(Utils.GetIDFromGUID, Utils, guid)
-            if ok and type(id) == "number" and id > 0 then speakerID = id end
-        end
+    if Enums.GUID:IsCreature(kind) then
+        speakerID = Utils:GetCreatureIDFromGUID(guid)
+    elseif kind == Enums.GUID.GameObject then
+        speakerID = Utils:GetIDFromGUID(guid)
     end
 
     -- Never label a quest source with the name of a different live unit.
@@ -120,11 +116,14 @@ local function ReadQuestFields(event, quiet)
 end
 
 local function ReadSpeechFields(event)
-    local dialog = event == "QUEST_GREETING" and Stages:ReadDialog(event) or nil
+    local dialog
+    if event == "QUEST_GREETING" then
+        dialog = Stages:ReadDialog(event)
+        if not dialog then return nil end
+    end
     local guid, name, object, speakerID, sex, kind = ReadSpeaker(dialog)
     local text
-    if dialog and type(dialog.text) == "string" then text = dialog.text
-    elseif event == "QUEST_GREETING" then text = NotSecret(GetGreetingText())
+    if dialog then text = dialog.text
     else text = NotSecret(GetGossipText()) end
     return guid, name, text, object, speakerID, sex, kind
 end
@@ -529,10 +528,7 @@ function StoriesAddon:Initialize(worldReady)
     local deferredEventGeneration = {}
     local function SignalDirectEvent(event, dispatchOrigin)
         if (QUEST_EVENTS[event] or SPEECH_EVENTS[event]) and not self:IsPageOn(event) then
-            -- Quest capture has its own observer. Retain shared NPC quest-list
-            -- context for enabled quest narration, even if gossip is silent.
-            local trackQuests = Spoken and Spoken.ShouldTrackDiscovery and Spoken:ShouldTrackDiscovery("quests")
-            if not (SPEECH_EVENTS[event] and (self:IsPartOn("quests") or trackQuests)) then return end
+            return
         end
         -- Also reached by the panel OnShow / QuestFrame hooks, not only the
         -- direct-event frame. Arm the gate before the 0.1-second speech deferral.
