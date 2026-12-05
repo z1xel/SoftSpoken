@@ -275,25 +275,40 @@ local function OwnClip(line, npcID, guid)
         return nil
     end
     local sex = guid and Utils:GetSexForGUID(guid)
-    local tried = {}
-    for _, module in DataModules:GetModules() do
-        local stem
-        if module.NativeAudio then
-            stem = DataModules:GetNativeFollowupFile(module, line.id, speaker, sex)
-        else
-            local bySex = sex and module.FollowupLookupByNPCSex and module.FollowupLookupByNPCSex[speaker]
-            local ofSex = bySex and bySex[line.id] and bySex[line.id][sex]
-            local byLine = module.FollowupLookup and module.FollowupLookup[speaker]
-            stem = ofSex or byLine and byLine[line.id]
-        end
-        if stem and not tried[stem] then
-            tried[stem] = true
-            local probe = { event = Enums.SoundEvent.QuestFollowup, fileName = stem }
-            if DataModules:ResolveSoundFile(probe) then
-                return probe
+    local function Candidates(language)
+        local names, seen = {}, {}
+        local function Add(stem)
+            if stem and not seen[stem] then
+                seen[stem] = true
+                table.insert(names, stem)
             end
         end
+        -- Try each language's own sex-specific and ordinary assignments,
+        -- retaining alternatives if the preferred take is absent.
+        for _, module in DataModules:GetModules() do
+            if module.METADATA.Language == language then
+                if module.NativeAudio then
+                    Add(DataModules:GetNativeFollowupFile(module, line.id, speaker, sex, true))
+                else
+                    local bySex = sex and module.FollowupLookupByNPCSex and module.FollowupLookupByNPCSex[speaker]
+                    Add(bySex and bySex[line.id] and bySex[line.id][sex])
+                end
+            end
+        end
+        for _, module in DataModules:GetModules() do
+            if module.METADATA.Language == language then
+                if module.NativeAudio then
+                    Add(DataModules:GetNativeFollowupFile(module, line.id, speaker))
+                else
+                    local byLine = module.FollowupLookup and module.FollowupLookup[speaker]
+                    Add(byLine and byLine[line.id])
+                end
+            end
+        end
+        return names
     end
+    local probe = { event = Enums.SoundEvent.QuestFollowup }
+    if DataModules:ResolveSoundFile(probe, nil, Candidates) then return probe end
 end
 
 function Followup:Play(entry, message, sender, guid, npcID, asked)
