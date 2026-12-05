@@ -223,8 +223,8 @@ function PortraitPreload:Selected(questID)
             if not Cached(id) then Call(Spoken.RequestCreatureAppearance,Spoken,id) end
         end
     end
-    -- Completion uses the same ending speaker as Progress. No additional
-    -- creature query is necessary (and the page controls locked stages).
+    -- Completion can have a different recorded representative. Let the page
+    -- request its own portrait only when the completion stage is visible.
 end
 
 function PortraitPreload:Hover(item)
