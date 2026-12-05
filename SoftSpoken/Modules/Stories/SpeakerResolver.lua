@@ -147,59 +147,33 @@ function SpeakerResolver:Name(kind, id, fallback, locale)
     return fallback
 end
 
--- Resolve one offline SoundData from the eligible stage participants. A
--- probe never queues audio; it asks the same language-aware file resolver
--- used at playback. Unknown sex stays unknown (template-based portraits).
+-- Resolve only the selected participant, not a complete hypothetical
+-- narration request for every eligible speaker.
 function SpeakerResolver:ResolveQuest(request)
     local stage = self:StageForEvent(request.event)
     local id = PositiveID(request.questID)
     local candidates = id and stage and Candidates(id, stage) or {}
-    local function Copy()
-        local data = {}
-        for key, value in pairs(request) do data[key] = value end
-        return data
-    end
-    local languages = {}
-    if Language then
-        for index, language in ipairs(Language:ResolutionOrder()) do languages[language] = index end
-    end
-    local best, bestLanguage, bestMatch, bestVoiced
-    local function Consider(kind, speaker)
-        local data = Copy()
-        data.speakerResolved = true
-        data.speakerKind, data.speakerID = kind, speaker
-        data.unitGUID, data.npcSex = nil, nil
-        data.unitIsObjectOrItem = kind ~= nil and not Enums.GUID:IsCreature(kind)
-        data.name = self:Name(kind, speaker, request.title)
-        local probe = {}
-        for key, value in pairs(data) do probe[key] = value end
-        local voiced, _, match = DataModules:PrepareSound(probe)
-        local language = voiced and (languages[probe.language] or 100) or 1000
-        match = voiced and (match or 0) or 0
-        if not best or language < bestLanguage or
-           (language == bestLanguage and match > bestMatch) then
-            best, bestLanguage, bestMatch, bestVoiced = data, language, match, voiced
-        end
-    end
-    for _, participant in ipairs(candidates) do
-        Consider(ToGUID(participant.kind), participant.id)
-    end
-    if not best then
-        -- The inherited giver is only a fallback for incomplete stage metadata;
-        -- never substitute it for one of the explicit eligible participants.
-        local kind, speaker
-        -- Do not select an opposite-faction participant from the old giver
-        -- table when the corpus explicitly excludes every stage candidate.
+    local participant = DataModules:SelectQuestSpeaker(id, request.event, candidates)
+    local kind, speaker
+    if participant then
+        kind, speaker = ToGUID(participant.kind), participant.id
+    elseif table.getn(candidates) == 0 then
+        -- Legacy giver metadata is only a fallback for incomplete stage
+        -- knowledge, never a substitute for an excluded faction participant.
         local faction = SafeCall(UnitFactionGroup,"player")
-        local all = id and Entities:GetParticipants(id) or {}
         local excluded = false
-        for _, participant in ipairs(all) do
-            if participant.faction and participant.faction ~= faction then excluded = true end
+        for _, p in ipairs(id and Entities:GetParticipants(id) or {}) do
+            if p.faction and p.faction ~= faction then excluded = true end
         end
         if not excluded then kind, speaker = self:ForQuest(id, stage) end
-        Consider(kind, speaker)
     end
-    return best, bestVoiced and true or false
+    request.speakerResolved = true
+    request.speakerKind, request.speakerID = kind, speaker
+    request.unitGUID, request.npcSex = nil, nil
+    request.unitIsObjectOrItem = kind ~= nil and not Enums.GUID:IsCreature(kind)
+    request.name = self:Name(kind, speaker, request.title)
+    local voiced = DataModules:PrepareSound(request)
+    return request, voiced and true or false
 end
 
 -- Captured identity wins. Offline clips may still carry a static GUID
