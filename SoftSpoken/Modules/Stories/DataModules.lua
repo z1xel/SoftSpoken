@@ -1092,6 +1092,7 @@ end
 ---@return string|nil name
 function DataModules:GetObjectName(type, id, locale)
     local table, kind
+    if not type or not id then return nil end
     if Enums.GUID:IsCreature(type) then
         table, kind = "NPCNameLookupByNPCID", "creature"
     elseif type == Enums.GUID.GameObject then
@@ -1121,12 +1122,16 @@ function DataModules:GetObjectName(type, id, locale)
             data, sourceLocale = TextLookup(module, table)
             npcName = data and data[id]
         end
-        if npcName then
+        if npcName and npcName ~= "" then
             if sourceLocale==locale then return npcName,sourceLocale end
             if sourceLocale=="enUS" and not english then english=npcName end
         end
     end
     if english then return english,"enUS" end
+    local participant = Entities:GetParticipant(kind, id)
+    if participant and participant.baseName and participant.baseName ~= "" then
+        return participant.baseName, participant.baseLocale
+    end
 end
 
 ---@type table<SoundEvent, fun(soundData: SoundData): string|nil>
@@ -1385,6 +1390,48 @@ function DataModules:SelectQuestSpeaker(questID, event, participants)
         if weak then return participants[weak] end
     end
     return participants[1]
+end
+
+local function PositiveID(value)
+    local id = tonumber(value)
+    if id and id > 0 and id == math.floor(id) then return id end
+end
+
+-- Resolve only the selected participant, not a complete hypothetical
+-- narration request for every eligible speaker.
+function DataModules:PrepareQuest(request, mode)
+    local spec = Stages:ForEvent(request.event)
+    local stage = spec and spec.key
+    local id = PositiveID(request.questID)
+    local faction = UnitFactionGroup and UnitFactionGroup("player")
+    local candidates = id and stage and Entities:GetSpeakerCandidates(id, stage, faction) or {}
+    local participant = self:SelectQuestSpeaker(id, request.event, candidates)
+    local kind, speaker
+    if participant then
+        local types = Enums.GUID
+        kind = ({creature=types.Creature, gameobject=types.GameObject, item=types.Item})[participant.kind]
+        speaker = participant.id
+    elseif id and stage and table.getn(candidates) == 0 then
+        -- Legacy giver metadata is only a fallback for incomplete stage
+        -- knowledge, never a substitute for an excluded faction participant.
+        local excluded = false
+        for _, p in ipairs(Entities:GetParticipants(id)) do
+            if p.faction and p.faction ~= faction then excluded = true end
+        end
+        if not excluded then
+            kind, speaker = self:GetQuestLogQuestGiverTypeAndID(id)
+            speaker = PositiveID(speaker)
+            if not speaker then kind = nil end
+        end
+    end
+    request.speakerResolved = true
+    request.speakerKind, request.speakerID = kind, speaker
+    request.unitGUID, request.npcSex = nil, nil
+    request.unitIsObjectOrItem = kind ~= nil and not Enums.GUID:IsCreature(kind)
+    if mode == "identity" then return request end
+    if mode ~= "availability" then request.name = self:GetObjectName(kind, speaker) or request.title end
+    local voiced = self:PrepareSound(request)
+    return request, voiced and true or false
 end
 
 function DataModules:PrepareSound(soundData)
