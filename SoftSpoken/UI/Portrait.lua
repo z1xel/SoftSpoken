@@ -267,45 +267,18 @@ function Portrait:RequestCreatureData(creatureID)
     return CreatureAppearance:Request(creatureID)
 end
 
--- ClassicAPI changed the owner of SetDisplayInfo in October 2026:
---   old: Model:SetDisplayInfo, manual SetCamera and SetLight
---   new: PlayerModel:SetDisplayInfo, native skins/light/camera/portrait zoom
--- Detect frame capabilities, not version strings (forks can cherry-pick APIs).
--- Vanilla's Compat.lua adds a no-op SetCreature shim, so its presence alone
--- MUST NOT be used to detect model support.
-local function Candidate(portrait, key, frameType)
-    if portrait[key] == nil then
-        local ok, frame = pcall(CreateFrame, frameType, nil, portrait)
-        if ok and frame then
-            frame:Hide()
-            portrait[key] = frame
-        else
-            portrait[key] = false
-        end
-    end
-    return portrait[key] or nil
-end
-
+-- Current ClassicAPI owns the creature appearance, camera and lighting.
+-- Reuse a single PlayerModel; the texture fallback covers unavailable data.
 function Portrait:AcquireCreatureModel(portrait)
-    local modern = Candidate(portrait, "creaturePlayerModel", "PlayerModel")
-    if modern and type(modern.SetDisplayInfo) == "function" then
-        modern._spokenBackend = "player"
-        modern:SetAllPoints(portrait)
-        portrait.creatureModel = modern
-        return modern
+    if not portrait.creatureModel then
+        local model = CreateFrame("PlayerModel", nil, portrait)
+        model:Hide()
+        model:SetAllPoints(portrait)
+        portrait.creatureModel = model
     end
-    local legacy = Candidate(portrait, "creatureLegacyModel", "Model")
-    if legacy and type(legacy.SetDisplayInfo) == "function" then
-        legacy._spokenBackend = "model"
-        legacy:SetAllPoints(portrait)
-        portrait.creatureModel = legacy
-        return legacy
-    end
-    return nil
+    return portrait.creatureModel
 end
 
--- Optional ClassicAPI creature renderer. It is visual only: failures must not
--- affect narration, quest lookup, or the player-frame update.
 Renderers["creature"] = {
     Acquire = function(portrait)
         -- Keep candidates hidden until a valid display has been assigned.
@@ -329,32 +302,16 @@ Renderers["creature"] = {
             return false
         end
         if model._spokenDisplayID ~= displayID then
-            -- Assignment happens before showing, so a reused frame cannot
-            -- briefly display the previous NPC. The modern PlayerModel owns
-            -- its appearance record, skins and camera; do not manually light
-            -- it or call SetCamera as in the old plain-Model implementation.
+            -- Assign before showing. The native model handles skins and
+            -- camera setup asynchronously; no manual lighting is required.
             model:Hide()
             model._spokenDisplayID = nil
-            if model._spokenBackend == "model" then model:ClearModel() end
             model:SetDisplayInfo(displayID)
-            if model._spokenBackend == "model" then
-                if type(model.SetCamera) == "function" then
-                    pcall(model.SetCamera, model, 0)
-                end
-                if type(model.SetLight) == "function" then
-                    pcall(model.SetLight, model, 1, 0, 0, 0, -1, 0.85, 1, 1, 1)
-                end
-            elseif type(model.SetPortraitZoom) == "function" then
-                pcall(model.SetPortraitZoom, model, 1)
-            end
+            model:SetPortraitZoom(1)
             model._spokenDisplayID = displayID
         end
         model:Show()
-        if model._spokenBackend == "model" then
-            -- Old Model:GetModel is a useful immediate validity check.
-            if model.GetModel and not model:GetModel() then return false end
-        end
-        -- New PlayerModel finishes building skins/camera asynchronously.
+        -- PlayerModel finishes building skins/camera asynchronously.
         -- An immediate GetModel() == nil is not proof of failure; hiding the
         -- frame at this point prevents the native asynchronous load completing.
         return true
@@ -362,8 +319,7 @@ Renderers["creature"] = {
     Release = function(model)
         if not model then return end
         model:Hide()
-        if model._spokenBackend == "model" then model:ClearModel() end
-        -- New PlayerModel retains its display record even across Hide/Show.
+        -- PlayerModel retains its display record even across Hide/Show.
         -- Forget the ID so a later speaker always assigns a fresh one.
         model._spokenDisplayID = nil
     end,
