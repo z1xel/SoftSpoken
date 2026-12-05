@@ -54,7 +54,8 @@ end
 function GetAddOnMetadata(id, key)
     local entry = type(id) == "number" and installed[id] or byName[id]
     if not entry then return nil end
-    if key == "X-VoiceOver-DataModule-Version" then return "1" end
+    if key == "X-VoiceOver-DataModule-Version" then return entry.version or "1" end
+    if key == "X-SpokenQuests-Language" then return entry.language end
     if key == "X-VoiceOver-DataModule-Priority" then return tostring(entry.priority) end
     if key == "Version" then return "2.2.0" end
     return nil
@@ -149,3 +150,94 @@ expect(addonRoot .. fallback:GetSoundPath("quest_clip", soundEvent.QuestAccept),
 expect(addonRoot .. fallback:GetSoundPath("gossip_clip", soundEvent.Gossip),
     "Interface\\AddOns\\SSS_VOFallback\\generated\\sounds\\gossip\\gossip_clip.mp3")
 print("PASS: Spoken > SSS_VOFallback > Turtle, fallback registration, aliases and paths")
+
+-- Native v2 packs are resolved directly, without recreating legacy tables.
+reset()
+install("SpokenQuestsAudio", 100, {})
+byName.SpokenQuestsAudio.version = "2"
+install("SSS_VOFallback", 10, {})
+byName.SSS_VOFallback.language = "deDE"
+VoiceOver.Language.Normalize = function(_, value) return value or "enUS" end
+VoiceOver.Language.GetClientLanguage = function() return "enUS" end
+VoiceOver.Language.ResolutionOrder = function() return {"enUS", "deDE"} end
+function GetLocale() return "enUS" end
+function UnitSex() return 2 end
+VoiceOver.Debug = {}
+Enums.GUID = {
+    Creature = 1, GameObject = 2, Item = 3,
+    IsCreature = function(_, kind) return kind == 1 end,
+}
+VoiceOver.Utils = {
+    GetGUIDType = function() return Enums.GUID.Creature end,
+    GetIDFromGUID = function() return 4947 end,
+    GetCreatureIDFromGUID = function(_, guid) if guid then return 4947 end end,
+    GetSexForGUID = function() return 3 end,
+}
+VoiceOver.FuzzySearchBestKeys = function(text, entries)
+    if entries[text] then return {value=entries[text]} end
+end
+local stem = "a63f0a77a472eab18caf48ea8320d27e"
+local native = {
+    NativeKnowledge = {
+        schemaVersion=2, lookupLocale="enUS", locales={enUS=true},
+        quests={
+            [1220]={
+                titles={enUS={["Captain Vimes"]={accept={{}}}}},
+                participants={{kind="creature",id=4947,role="legacyGiver"}},
+                stages={accept={}},
+            },
+        },
+        names={creature={[4947]={enUS="Lieutenant"}},gameobject={},item={}},
+        castingReference={creatureBodies={[4947]={"human-male","human-female"}},modelBodies={}},
+        gossip={[stem]={matches={{locale="enUS",kind="creature",speakers={4947},text="t:1"}}}},
+        textPool={enUS={["t:1"]="Hello there."}},
+        gossipNameExceptions={{kind="creature",locale="enUS",name="Alias",text="t:1",line=stem}},
+    },
+    NativeAudio={
+        schemaVersion=2,language="enUS",
+        quests={[1220]={accept={
+            default="1220-accept",
+            variants={{recording="1220-accept-female",speakers={{kind="creature",id=4947,bodies={"human-female"}}}}},
+        }}},
+        gossip={[stem]={default=stem}},
+        followup={[1851]={variants={{recording="1851-human-female-standard",speakers={{kind="creature",id=4947,default=true}}}}}},
+        voicedSexExceptions={},
+        recordings={
+            ["1220-accept"]={duration=10},
+            ["1220-accept-female"]={duration=11},
+            ["m-1220-accept-female"]={duration=12},
+            [stem]={duration=3},
+            ["1851-human-female-standard"]={duration=2},
+        },
+    },
+    GetSoundPath = function(_, file, event)
+        local folder = event == soundEvent.Gossip and "gossip" or "quests"
+        return "generated\\sounds\\"..folder.."\\"..file..".ogg"
+    end,
+}
+modules:EnumerateAddons(false)
+modules:Register("SpokenQuestsAudio", native)
+modules:Register("SSS_VOFallback",{SoundLengthLookupByFileName={["1220-accept-female"]=20,legacy_only=4}})
+assert(modules:GetQuestID("accept","Captain Vimes","Lieutenant","") == 1220)
+local kind,id=modules:GetQuestLogQuestGiverTypeAndID(1220)
+assert(kind==Enums.GUID.Creature and id==4947)
+assert(modules:GetObjectName(kind,id,"enUS")=="Lieutenant")
+assert(modules:GetNPCGossipTextHash({unitGUID="guid",text="Hello there."})==stem)
+assert(modules:GetNPCGossipTextHash({name="Lieutenant",text="Hello there."})==stem)
+assert(modules:GetNPCGossipTextHash({name="Alias",text="Hello there."})==stem)
+local quest={event=soundEvent.QuestAccept,questID=1220,unitGUID="guid"}
+assert(modules:PrepareSound(quest))
+assert(quest.fileName=="m-1220-accept-female" and quest.length==12 and quest.module==native)
+assert(quest.filePath=="Interface\\AddOns\\SpokenQuestsAudio\\generated\\sounds\\quests\\m-1220-accept-female.ogg")
+local gossip={event=soundEvent.Gossip,unitGUID="guid",text="Hello there."}
+assert(modules:PrepareSound(gossip))
+assert(gossip.fileName==stem and gossip.length==3)
+assert(modules:HasGossipFor({unitGUID="guid"}))
+assert(modules:GetNativeFollowupFile(native,1851,4947,3)=="1851-human-female-standard")
+assert(selected("legacy_only")=="SSS_VOFallback")
+VoiceOver.Language.ResolutionOrder=function() return {"deDE","enUS"} end
+local german={event=soundEvent.QuestAccept,fileName="1220-accept-female"}
+assert(modules:ResolveSoundFile(german))
+assert(german.language=="deDE" and german.length==20)
+assert(native.QuestIDLookup==nil and native.SoundLengthLookupByFileName==nil)
+print("PASS: native v2 registration, title/giver/gossip resolution, body and player-gender selection, follow-up, legacy and language fallback")
