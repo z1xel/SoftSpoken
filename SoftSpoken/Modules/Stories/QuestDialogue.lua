@@ -8,18 +8,6 @@ local Stages=Entities.Stages
 local Dialogue = {}
 VoiceOver.QuestDialogue = Dialogue
 
-local function Number(id)
-    id=tonumber(id)
-    if id and id>0 and id==math.floor(id) then return id end
-end
-local function API(f,...)
-    if type(f)~="function" then return nil end
-    local ok,one,two=pcall(f,...)
-    if ok then return one,two end
-end
-local function Data()
-    return VoiceOver and VoiceOver.DataModules
-end
 local function Database(id)
     return _G.SpokenQuestsText and _G.SpokenQuestsText[id] or nil
 end
@@ -84,20 +72,9 @@ function Dialogue:CaptureEvent(eventName)
     local spec=Stages:ForDialogEvent(eventName)
     if not spec then return end
     local stage=spec.key
-    local v=VoiceOver
-    local id=Number((v and v.GetQuestID and API(v.GetQuestID)) or
-        (_G.GetQuestID and API(_G.GetQuestID)))
-    local title=_G.GetTitleText and API(_G.GetTitleText)
-    local getText=_G[spec.textGetter]
-    local text=getText and API(getText)
-    if not id then
-        local d=Data()
-        if d and d.GetQuestID then
-            local npc=v and v.Utils and v.Utils.GetNPCName and API(v.Utils.GetNPCName,v.Utils)
-            id=Number(API(d.GetQuestID,d,stage,title or "",npc or "",text or ""))
-        end
-    end
-    if not id or type(text)~="string" or text=="" then return end
+    local dialog=Stages:ReadDialog(eventName)
+    if not dialog or type(dialog.text)~="string" or dialog.text=="" then return end
+    local id,text=dialog.questID,dialog.text
     local questTextDB=Entities:LocaleBucket(Stored(),"dialogueByLocale",nil,true)
     if not questTextDB then return end
     questTextDB[id]=questTextDB[id] or {}
