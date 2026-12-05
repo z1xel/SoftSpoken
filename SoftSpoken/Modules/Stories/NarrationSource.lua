@@ -119,6 +119,9 @@ local function PortraitFor(soundData)
         return Faceless(soundData)
     end
     local creatureID = kind and Enums.GUID:IsCreature(kind) and speakerID or nil
+    -- A captured creature without a template has no reliable model. Do not
+    -- replace it with an NPC guessed from a name or the quest's static giver.
+    if soundData.speakerKind ~= nil and not creatureID then return CrestFallback() end
     -- On unextended Vanilla, retain the legacy name-based model attempt.
     -- Never interpret a quest ID as a creature ID.
     local original = {
