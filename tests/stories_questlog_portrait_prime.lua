@@ -60,9 +60,13 @@ SoftSpokenClassicPortraits=false
 bind(105)
 equal(#requests,4,"disabled ClassicAPI does not fetch data")
 SoftSpokenClassicPortraits=nil
-C_CreatureInfo=nil
 typeByQuest[106]=8;idByQuest[106]=2006
+nativeResult=false
 bind(106)
-equal(#requests,4,"missing API does not fetch data")
+equal(requests[5],2006,"failed native request attempted")
+nativeResult=true
+bind(106)
+equal(requests[6],2006,"failed request remains retryable")
+equal(#legacyPrimes,0,"no legacy portrait priming calls")
 equal(button.scripts.OnClick~=nil,true,"quest-log playback handler still binds")
 print("PASS: quest-log portrait priming retries rejected requests, handles metadata and fallback")
