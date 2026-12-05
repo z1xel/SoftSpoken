@@ -825,25 +825,38 @@ end
 ---@param unitGUID string
 ---@return string|nil table
 ---@return number|nil id
-local function GiverLookupKey(prefix, unitGUID)
-    local type = Utils:GetGUIDType(unitGUID)
-    if Enums.GUID:IsCreature(type) then
-        return prefix .. "ByNPCID", Utils:GetIDFromGUID(unitGUID)
-    elseif type == Enums.GUID.GameObject then
-        return prefix .. "ByObjectID", Utils:GetIDFromGUID(unitGUID)
+local function GiverLookupKey(prefix, unitGUID, speakerID)
+    if not unitGUID or not Utils.GetGUIDType then return nil end
+    local ok, kind = pcall(Utils.GetGUIDType, Utils, unitGUID)
+    if not ok or not kind then return nil end
+    local suffix
+    if Enums.GUID:IsCreature(kind) then suffix = "ByNPCID"
+    elseif kind == Enums.GUID.GameObject then suffix = "ByObjectID"
+    else return nil end
+    -- Prefer the template captured while the speaker was still in view.
+    if type(speakerID) ~= "number" or speakerID <= 0 then
+        if not Utils.GetIDFromGUID then return nil end
+        local idOK, id = pcall(Utils.GetIDFromGUID, Utils, unitGUID)
+        if not idOK or type(id) ~= "number" or id <= 0 then return nil end
+        speakerID = id
     end
+    return prefix .. suffix, speakerID
 end
 
 --- The gossip table a speaker is filed under, and its key there.
 ---@param soundData { unitGUID: string?, name: string?, unitIsObjectOrItem: boolean? }
 ---@return string|nil table
 ---@return any npc
-local function GossipLookupKey(soundData)
-    if soundData.unitGUID then
-        return GiverLookupKey("GossipLookup", soundData.unitGUID)
-    end
+local function GossipNameKey(soundData)
     return soundData.unitIsObjectOrItem and "GossipLookupByObjectName" or "GossipLookupByNPCName",
         soundData.name and (replaceDoubleQuotes(soundData.name))
+end
+
+local function GossipLookupKey(soundData)
+    if soundData.unitGUID then
+        return GiverLookupKey("GossipLookup", soundData.unitGUID, soundData.speakerID)
+    end
+    return GossipNameKey(soundData)
 end
 
 --- Whether a pack holds the audio of any of this speaker's gossip lines, whatever the text on
@@ -858,7 +871,8 @@ function DataModules:HasGossipFor(soundData)
         return false
     end
     local probe = { event = Enums.SoundEvent.Gossip, unitGUID = soundData.unitGUID, name = soundData.name,
-        unitIsObjectOrItem = soundData.unitIsObjectOrItem }
+        unitIsObjectOrItem = soundData.unitIsObjectOrItem, speakerID = soundData.speakerID,
+        npcSex = soundData.npcSex }
     local function Voiced(lines)
         for text in pairs(lines or {}) do
             probe.text = text
@@ -868,26 +882,28 @@ function DataModules:HasGossipFor(soundData)
         end
         return false
     end
-    if Voiced(GossipText and GossipText[table] and GossipText[table][npc]) then
-        return true
-    end
-    for _, module in self:GetModules() do
-        local lines = GossipCandidates(module, table, npc)
-        if Voiced(lines) then
+    local function HasVoiced(field, key)
+        if not field or key == nil then return false end
+        if Voiced(GossipText and GossipText[field] and GossipText[field][key]) then
             return true
         end
+        for _, module in self:GetModules() do
+            if Voiced(GossipCandidates(module, field, key)) then return true end
+        end
+        return false
+    end
+    if HasVoiced(table, npc) then return true end
+    if soundData.unitGUID then
+        local field, key = GossipNameKey(soundData)
+        return HasVoiced(field, key)
     end
     return false
 end
 
 ---@param soundData SoundData
 ---@return string|nil hash
-function DataModules:GetNPCGossipTextHash(soundData)
-    local table, npc = GossipLookupKey(soundData)
-    if not table then
-        return
-    end
-    local text = soundData.text
+local function MatchGossip(self, table, npc, text)
+    if not table or npc == nil then return nil end
 
     local text_entries = {}
 
@@ -928,8 +944,23 @@ function DataModules:GetNPCGossipTextHash(soundData)
         collect(false)
     end
 
-    local best_result = FuzzySearchBestKeys(text, text_entries)
-    return best_result and best_result.value
+    return FuzzySearchBestKeys(text, text_entries)
+end
+
+function DataModules:GetNPCGossipTextHash(soundData)
+    local field, key = GossipLookupKey(soundData)
+    if not field or key == nil then return nil end
+    local result = MatchGossip(self, field, key, soundData.text)
+    if soundData.unitGUID and (not result or result.similarity == 0) then
+        -- A verified speaker can have a legacy name-only recording. Do not
+        -- let a different NPC's fuzzy name match override known ID evidence.
+        local nameField, nameKey = GossipNameKey(soundData)
+        local fallback = MatchGossip(self, nameField, nameKey, soundData.text)
+        if fallback and (not result or fallback.text == soundData.text) then
+            result = fallback
+        end
+    end
+    return result and result.value
 end
 
 local function getFirstNWords(text, n)
@@ -1106,7 +1137,7 @@ function DataModules:GetQuestFileForGiver(soundData)
     if not Enums.SoundEvent:IsQuestEvent(soundData.event) or not soundData.unitGUID then
         return
     end
-    local name, id = GiverLookupKey("QuestFileLookup", soundData.unitGUID)
+    local name, id = GiverLookupKey("QuestFileLookup", soundData.unitGUID, soundData.speakerID)
     if not name then
         return
     end
@@ -1128,10 +1159,8 @@ end
 ---@return number|nil id
 ---@return number|nil sex
 local function CreatureSex(soundData)
-    local id = Utils:GetCreatureIDFromGUID(soundData.unitGUID)
-    if not id then
-        return
-    end
+    local field, id = GiverLookupKey("Creature", soundData.unitGUID, soundData.speakerID)
+    if field ~= "CreatureByNPCID" or not id then return end
     soundData.npcSex = soundData.npcSex or Utils:GetSexForGUID(soundData.unitGUID)
     return id, soundData.npcSex
 end
