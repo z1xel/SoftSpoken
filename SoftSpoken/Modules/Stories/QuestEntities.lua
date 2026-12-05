@@ -25,6 +25,22 @@ end
 function Stages:Get(key) return CopyStage(byKey[key]) end
 function Stages:ForEvent(event) return CopyStage(byEvent[event]) end
 function Stages:ForDialogEvent(event) return CopyStage(byDialog[event]) end
+
+-- The current ClassicAPI quest session is the only live identity authority.
+local panelEvents = {[0]="QUEST_GREETING",[1]="QUEST_DETAIL",[2]="QUEST_PROGRESS",[3]="QUEST_COMPLETE"}
+function Stages:ReadDialog(event)
+    local api = VoiceOver and VoiceOver.C_QuestLog or C_QuestLog
+    if not api or type(api.GetQuestDialogInfo) ~= "function" then return nil end
+    local ok, dialog = pcall(api.GetQuestDialogInfo)
+    if not ok or type(dialog) ~= "table" then return nil end
+    local actual = panelEvents[dialog.panelType]
+    if not actual or (event and actual ~= event) then return nil end
+    local id = dialog.questID
+    if dialog.panelType ~= 0 and (type(id) ~= "number" or id <= 0 or id ~= math.floor(id)) then
+        return nil
+    end
+    return dialog, actual
+end
 function Stages:Keys()
     local result={}
     for _,stage in ipairs(stages) do table.insert(result,stage.key) end
