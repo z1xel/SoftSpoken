@@ -32,6 +32,42 @@ local function Run(name, controller, method, arg)
     return false
 end
 
+-- ClassicAPI is a required DLL, not an optional addon dependency. Check
+-- the native contract once before migration or controller initialization.
+-- Feature checks also work with newer builds and the development version.
+local function ClassicAPIError()
+    local soundError = SoundUtils:BackendError()
+    if soundError then return soundError end
+    local required = {
+        { "UnitGUID", UnitGUID },
+        { "C_QuestLog.GetQuestDialogInfo", C_QuestLog and C_QuestLog.GetQuestDialogInfo },
+        { "C_QuestLog.GetQuestIDForLogIndex", C_QuestLog and C_QuestLog.GetQuestIDForLogIndex },
+        { "C_QuestLog.GetTitleForQuestID", C_QuestLog and C_QuestLog.GetTitleForQuestID },
+        { "C_QuestLog.RequestLoadQuestByID", C_QuestLog and C_QuestLog.RequestLoadQuestByID },
+        { "C_QuestLog.IsOnQuest", C_QuestLog and C_QuestLog.IsOnQuest },
+        { "GetQuestsCompleted", GetQuestsCompleted },
+        { "C_CreatureInfo.GetCreatureID", C_CreatureInfo and C_CreatureInfo.GetCreatureID },
+        { "C_CreatureInfo.GetCreatureInfoByID", C_CreatureInfo and C_CreatureInfo.GetCreatureInfoByID },
+        { "C_CreatureInfo.RequestLoadCreatureByID", C_CreatureInfo and C_CreatureInfo.RequestLoadCreatureByID },
+        { "SetPortraitTextureFromCreatureDisplayID", SetPortraitTextureFromCreatureDisplayID },
+        { "C_Item.GetItemIconByID", C_Item and C_Item.GetItemIconByID },
+        { "C_GossipInfo.GetOptions", C_GossipInfo and C_GossipInfo.GetOptions },
+        { "C_GossipInfo.SelectOption", C_GossipInfo and C_GossipInfo.SelectOption },
+        { "C_GossipInfo.SelectOptionByIndex", C_GossipInfo and C_GossipInfo.SelectOptionByIndex },
+        { "C_Timer.After", C_Timer and C_Timer.After },
+        { "RunNextFrame", RunNextFrame },
+        { "C_DurationUtil.CreateDuration", C_DurationUtil and C_DurationUtil.CreateDuration },
+    }
+    for _, capability in ipairs(required) do
+        if type(capability[2]) ~= "function" then
+            return "Update to the latest ClassicAPI (missing " .. capability[1] .. ")"
+        end
+    end
+    if not (Enum and Enum.StatusBarInterpolation and Enum.StatusBarTimerDirection) then
+        return "Update to the latest ClassicAPI (missing native progress-bar enums)"
+    end
+end
+
 function StartupController:Start(mode)
     mode = mode or "normal"
     if not loginReady then return false, "awaiting-login" end
@@ -41,6 +77,15 @@ function StartupController:Start(mode)
     if mode ~= "normal" and mode ~= "dev" then return false, "unknown-mode" end
     if Persistence.root or Persistence.character then
         SetState("failed", "storage-already-initialized")
+        return false, reason
+    end
+
+    local apiError = ClassicAPIError()
+    if apiError then
+        SetState("blocked", "classicapi")
+        if DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then
+            DEFAULT_CHAT_FRAME:AddMessage("|cffff4040SoftSpoken: " .. apiError .. "|r")
+        end
         return false, reason
     end
 
@@ -126,7 +171,11 @@ function StartupController:Command(message)
     if state == "running" or state == "dev" then
         Options:Open()
     else
-        Say(self:Describe() .. ". Use /softspoken dev for a temporary session, or /softspoken status.")
+        if reason == "classicapi" then
+            Say("Latest ClassicAPI required. Update the DLL and reload the interface.")
+        else
+            Say(self:Describe() .. ". Use /softspoken dev for a temporary session, or /softspoken status.")
+        end
     end
 end
 
