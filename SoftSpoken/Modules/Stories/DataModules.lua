@@ -2,7 +2,197 @@ setfenv(1, VoiceOver)
 local Entities=assert(_G.SSCQuestEntities)
 local Stages=Entities.Stages
 
-local CURRENT_MODULE_VERSION = 1
+local CURRENT_MODULE_VERSION = 2
+
+-- Native v2 voicepack access. The original stems are compatibility tokens, not
+-- a new dialogue registry. Knowledge and audio are independently owned.
+local Native = {}
+local nativeKind = {NPC = "creature", Object = "gameobject", Item = "item"}
+local function BodySex(body)
+    local _, _, suffix = string.find(body, "%-([^%-]+)$")
+    if suffix == "male" then return 2 end
+    if suffix == "female" then return 3 end
+end
+local function Index(root, key)
+    local bucket = root[key]
+    if not bucket then bucket = {}; root[key] = bucket end
+    return bucket
+end
+local function NativeLocale(module, client)
+    local k = module.NativeKnowledge
+    return k.locales and k.locales[client] and client or k.lookupLocale
+end
+-- Index references to canonical matches, not duplicated strings or legacy tables.
+local function NativeIndex(module)
+    if module._nativeIndex then return module._nativeIndex end
+    local k = module.NativeKnowledge
+    local idx = {titles = {}, speakers = {}, names = {}, exceptions = {}}
+    for id, q in pairs(k.quests) do
+        for locale, titles in pairs(q.titles or {}) do
+            for title, stages in pairs(titles) do
+                local refs = Index(Index(idx.titles, locale), title)
+                table.insert(refs, {id = id, stages = stages})
+            end
+        end
+    end
+    for stem, line in pairs(k.gossip) do
+        for _, match in ipairs(line.matches) do
+            local speakers = Index(Index(idx.speakers, match.locale), match.kind)
+            for _, id in ipairs(match.speakers) do
+                table.insert(Index(speakers, id), {stem = stem, text = match.text})
+            end
+        end
+    end
+    for kind, records in pairs(k.names) do
+        for id, names in pairs(records) do
+            for locale, name in pairs(names) do
+                local clean = string.gsub(name, '"', "'")
+                local byName = Index(Index(Index(idx.names, locale), kind), clean)
+                table.insert(byName, id)
+            end
+        end
+    end
+    for _, e in ipairs(k.gossipNameExceptions) do
+        table.insert(Index(Index(Index(idx.exceptions, e.locale), e.kind), e.name), e)
+    end
+    module._nativeIndex = idx
+    return idx
+end
+local function At(root, a, b, c)
+    return root[a] and root[a][b] and root[a][b][c]
+end
+function Native.Gossip(module, field, speaker, client)
+    local _, _, prefix, by = string.find(field, "^GossipLookupBy(%a+)(ID)$")
+    if not prefix then _, _, prefix, by = string.find(field, "^GossipLookupBy(%a+)(Name)$") end
+    local kind = nativeKind[prefix]
+    local locale = NativeLocale(module, client)
+    if not kind or speaker == nil then return nil, locale end
+    local idx, result = NativeIndex(module), {}
+    local texts = module.NativeKnowledge.textPool[locale] or {}
+    local function Add(id)
+        for _, ref in ipairs(At(idx.speakers, locale, kind, id) or {}) do
+            local text = texts[ref.text]
+            if result[text] == nil then result[text] = ref.stem
+            elseif result[text] ~= ref.stem then result[text] = false end
+        end
+    end
+    if by == "ID" then Add(speaker)
+    else
+        for _, id in ipairs(At(idx.names, locale, kind, speaker) or {}) do Add(id) end
+        for text, stem in pairs(result) do if not stem then result[text] = nil end end
+        for _, e in ipairs(At(idx.exceptions, locale, kind, speaker) or {}) do
+            result[texts[e.text]] = e.line or nil
+        end
+    end
+    return next(result) and result or nil, locale
+end
+-- Build only the requested title's match candidates from canonical evidence.
+-- Keep legacy exact-title/giver precedence and fuzzy snippets unchanged.
+function Native.QuestTitle(module, stage, title, client)
+    local locale = NativeLocale(module, client)
+    local idx = NativeIndex(module)
+    local refs = idx.titles[locale] and idx.titles[locale][title] or {}
+    local result = {}
+    for _, ref in ipairs(refs) do
+        for _, match in ipairs(ref.stages[stage] or {}) do
+            if match.giverName == nil then return ref.id, locale end
+            if match.snippet == nil then result[match.giverName] = ref.id
+            else Index(result, match.giverName)[match.snippet] = ref.id end
+        end
+    end
+    return next(result) and result or nil, locale
+end
+function Native.Giver(module, questID, kind)
+    local q = module.NativeKnowledge.quests[questID]
+    for _, p in ipairs(q and q.participants or {}) do
+        if p.kind == kind and p.role == "legacyGiver" then return p.id end
+    end
+end
+function Native.Name(module, kind, id, client)
+    local locale = NativeLocale(module, client)
+    local names = module.NativeKnowledge.names[kind]
+    local record = names and names[id]
+    return record and record[locale], locale
+end
+local function Stage(module, line)
+    local _, _, q, stage = string.find(line or "", "^(%d+)%-(%a+)$")
+    local quest = q and module.NativeAudio.quests[tonumber(q)]
+    return quest and quest[stage]
+end
+local function SelectVariant(record, kind, id, sex)
+    if not record then return nil end
+    local selected, conflict
+    for _, variant in ipairs(record.variants or {}) do
+        for _, speaker in ipairs(variant.speakers) do
+            if speaker.kind == kind and speaker.id == id then
+                if not sex and speaker.default then return variant.recording end
+                if sex then
+                    for _, body in ipairs(speaker.bodies or {}) do
+                        if BodySex(body) == sex then
+                            if selected and selected ~= variant.recording then conflict = true end
+                            selected = variant.recording
+                        end
+                    end
+                end
+            end
+        end
+    end
+    if sex and kind == "creature" then
+        for _, e in ipairs(record.sexExceptions or {}) do
+            if e.speaker == id and e.sex == sex then return e.recording or nil end
+        end
+    end
+    if not conflict then return selected end
+end
+function Native.QuestVariant(module, line, kind, id, sex)
+    return SelectVariant(Stage(module, line), kind, id, sex)
+end
+function Native.GossipVariant(module, line, id, sex)
+    return SelectVariant(module.NativeAudio.gossip[line], "creature", id, sex)
+end
+function Native.Followup(module, line, id, sex)
+    local record = module.NativeAudio.followup[line]
+    return (sex and SelectVariant(record, "creature", id, sex)) or SelectVariant(record, "creature", id)
+end
+function Native.SplitGossip(module, id)
+    -- A speaker is split if at least one sex-specific gossip selector survives.
+    -- Build a boolean index once, not another recording-selector database.
+    local cache = module._nativeSplitGossip
+    if not cache then
+        cache = {}; module._nativeSplitGossip = cache
+        for _, record in pairs(module.NativeAudio.gossip) do
+            local candidates = {}
+            for _, variant in ipairs(record.variants or {}) do
+                for _, speaker in ipairs(variant.speakers) do
+                    if speaker.kind == "creature" and speaker.bodies then candidates[speaker.id] = true end
+                end
+            end
+            for _, e in ipairs(record.sexExceptions or {}) do candidates[e.speaker] = true end
+            for speaker in pairs(candidates) do
+                if SelectVariant(record, "creature", speaker, 2) or SelectVariant(record, "creature", speaker, 3) then
+                    cache[speaker] = true
+                end
+            end
+        end
+    end
+    return cache[id] == true
+end
+function Native.VoicedSex(module, id)
+    local exception = module.NativeAudio.voicedSexExceptions[id]
+    if exception ~= nil then return exception or nil end
+    local bodies = module.NativeKnowledge.castingReference.creatureBodies[id]
+    local sex
+    for _, body in ipairs(bodies or {}) do
+        local value = BodySex(body)
+        if not value or (sex and sex ~= value) then return nil end
+        sex = value
+    end
+    return sex
+end
+function Native.Duration(module, stem)
+    local recording = module.NativeAudio.recordings[stem]
+    return recording and recording.duration
+end
 
 -- A TOC index is metadata, not proof of a playable on-disk MP3. Reject
 -- malformed/escaping paths without probing files or playing noise.
@@ -84,7 +274,7 @@ local LOAD_ALL_MODULES = true
 ---@class DataModuleMetadata
 ---@field AddonName string Addon name
 ---@field LoadOnDemand boolean Whether the module can be dynamically loaded (TOC ##LoadOnDemand)
----@field ModuleVersion number Module's data format version (TOC ##X-SpokenQuests-DataModule-Version or ##X-VoiceOver-DataModule-Version, must be CURRENT_MODULE_VERSION to be loaded)
+---@field ModuleVersion number Module's data format version (TOC ##X-SpokenQuests-DataModule-Version or ##X-VoiceOver-DataModule-Version, supported versions are 1 (legacy) and 2 (native))
 ---@field ModulePriority number Module's priority (TOC ##X-SpokenQuests-DataModule-Priority or ##X-VoiceOver-DataModule-Priority, larger number = higher priority)
 ---@field ContentVersion? string Module's content version (TOC ##Version)
 ---@field Title string Module's title (TOC ##Title or addon name if missing)
@@ -277,9 +467,14 @@ function DataModules:Register(name, module)
         format([[Module "%s" is missing data format version]], name))
 
     -- Ideally if module format would ever change - there should be fallbacks in place to handle outdated formats
-    assert(moduleVersion == CURRENT_MODULE_VERSION,
-        format([[Module "%s" contains outdated data format (version %d, expected %d)]], name, moduleVersion,
-            CURRENT_MODULE_VERSION))
+    assert(moduleVersion == 1 or moduleVersion == CURRENT_MODULE_VERSION,
+        format([[Module "%s" contains unsupported data format (version %d)]], name, moduleVersion))
+    if moduleVersion == CURRENT_MODULE_VERSION then
+        assert(module.NativeKnowledge and module.NativeKnowledge.schemaVersion == 2 and
+            module.NativeAudio and module.NativeAudio.schemaVersion == 2 and
+            Language:Normalize(module.NativeAudio.language) == metadata.Language,
+            format([[Module "%s" has invalid native voicepack data]], name))
+    end
 
     module.METADATA = metadata
 
@@ -616,6 +811,15 @@ local function TextLookup(module, name)
     return module[name], Entities:NormalizeLocale(module.LookupLocale or (module.METADATA and module.METADATA.Language))
 end
 
+-- Resolve only the requested speaker's text candidates, in the client locale.
+local function GossipCandidates(module, field, speaker)
+    if module.NativeKnowledge then
+        return Native.Gossip(module, field, speaker, Language:GetClientLanguage())
+    end
+    local data, locale = TextLookup(module, field)
+    return data and data[speaker], locale
+end
+
 --- A table of `prefix`ByNPCID or `prefix`ByObjectID for the giver a GUID names, and its id.
 ---@param prefix string
 ---@param unitGUID string
@@ -668,8 +872,8 @@ function DataModules:HasGossipFor(soundData)
         return true
     end
     for _, module in self:GetModules() do
-        local data = TextLookup(module, table)
-        if Voiced(data and data[npc]) then
+        local lines = GossipCandidates(module, table, npc)
+        if Voiced(lines) then
             return true
         end
     end
@@ -708,9 +912,8 @@ function DataModules:GetNPCGossipTextHash(soundData)
             end
         end
         for _, module in self:GetModules() do
-            local data, locale = TextLookup(module, table)
-            if data and (locale == client) == inClientLocale then
-                local npc_gossip_table = data[npc]
+            local npc_gossip_table, locale = GossipCandidates(module, table, npc)
+            if npc_gossip_table and (locale == client) == inClientLocale then
                 if npc_gossip_table then
                     for text, hash in pairs(npc_gossip_table) do
                         text_entries[text] = text_entries[text] or
@@ -782,9 +985,15 @@ function DataModules:GetQuestID(questStage, title, npcName, text)
 
     local client=Entities:ClientLocale()
     for _, module in self:GetModules() do
-        local data,locale = TextLookup(module,"QuestIDLookup")
-        if data and locale==client then
-            local titleLookup = data[questStage] and data[questStage][cleanedTitle]
+        local titleLookup, locale
+        if module.NativeKnowledge then
+            titleLookup, locale = Native.QuestTitle(module, questStage, cleanedTitle, client)
+        else
+            local data
+            data, locale = TextLookup(module, "QuestIDLookup")
+            titleLookup = data and data[questStage] and data[questStage][cleanedTitle]
+        end
+        if titleLookup and locale == client then
             if titleLookup then
                 if type(titleLookup) == "number" then
                     return titleLookup
@@ -815,28 +1024,20 @@ end
 ---@return number|nil id ID of the quest giver
 function DataModules:GetQuestLogQuestGiverTypeAndID(questID)
     for _, module in self:GetModules() do
-        local data = module.NPCIDLookupByQuestID
-        if data then
-            local npcID = data[questID]
-            if npcID then
-                return Enums.GUID.Creature, npcID
-            end
-        end
-
-        data = module.ObjectIDLookupByQuestID
-        if data then
-            local objectID = data[questID]
-            if objectID then
-                return Enums.GUID.GameObject, objectID
-            end
-        end
-
-        data = module.ItemIDLookupByQuestID
-        if data then
-            local itemID = data[questID]
-            if itemID then
-                return Enums.GUID.Item, itemID
-            end
+        if module.NativeKnowledge then
+            local npcID = Native.Giver(module, questID, "creature")
+            if npcID then return Enums.GUID.Creature, npcID end
+            local objectID = Native.Giver(module, questID, "gameobject")
+            if objectID then return Enums.GUID.GameObject, objectID end
+            local itemID = Native.Giver(module, questID, "item")
+            if itemID then return Enums.GUID.Item, itemID end
+        else
+            local data = module.NPCIDLookupByQuestID
+            if data and data[questID] then return Enums.GUID.Creature, data[questID] end
+            data = module.ObjectIDLookupByQuestID
+            if data and data[questID] then return Enums.GUID.GameObject, data[questID] end
+            data = module.ItemIDLookupByQuestID
+            if data and data[questID] then return Enums.GUID.Item, data[questID] end
         end
     end
 end
@@ -867,8 +1068,14 @@ function DataModules:GetObjectName(type, id, locale)
     end
     local english
     for _, module in self:GetModules() do
-        local data,sourceLocale=TextLookup(module,table)
-        local npcName=data and data[id]
+        local npcName, sourceLocale
+        if module.NativeKnowledge then
+            npcName, sourceLocale = Native.Name(module, kind, id, Entities:ClientLocale())
+        else
+            local data
+            data, sourceLocale = TextLookup(module, table)
+            npcName = data and data[id]
+        end
         if npcName then
             if sourceLocale==locale then return npcName,sourceLocale end
             if sourceLocale=="enUS" and not english then english=npcName end
@@ -904,10 +1111,15 @@ function DataModules:GetQuestFileForGiver(soundData)
         return
     end
     for _, module in self:GetModules() do
-        local byGiver = module[name] and module[name][soundData.fileName]
-        if byGiver and byGiver[id] then
-            return byGiver[id]
+        local file
+        if module.NativeAudio then
+            local kind = name == "QuestFileLookupByNPCID" and "creature" or "gameobject"
+            file = Native.QuestVariant(module, soundData.fileName, kind, id)
+        else
+            local byGiver = module[name] and module[name][soundData.fileName]
+            file = byGiver and byGiver[id]
         end
+        if file then return file end
     end
 end
 
@@ -936,7 +1148,10 @@ function DataModules:GetFileForSex(soundData, line)
     local quest = Enums.SoundEvent:IsQuestEvent(soundData.event)
     for _, module in self:GetModules() do
         local file
-        if quest then
+        if module.NativeAudio then
+            if quest then file = Native.QuestVariant(module, line, "creature", id, sex)
+            else file = Native.GossipVariant(module, line, id, sex) end
+        elseif quest then
             local byGiver = module.QuestFileLookupByNPCSex and module.QuestFileLookupByNPCSex[line]
             file = byGiver and byGiver[id] and byGiver[id][sex]
         else
@@ -959,17 +1174,26 @@ function DataModules:IsOtherSex(soundData)
         return false
     end
     for _, module in self:GetModules() do
-        if module.GossipFileLookupByNPCSex and module.GossipFileLookupByNPCSex[id] then
+        if module.NativeAudio then
+            if Native.SplitGossip(module, id) then return false end
+        elseif module.GossipFileLookupByNPCSex and module.GossipFileLookupByNPCSex[id] then
             return false
         end
     end
     for _, module in self:GetModules() do
-        local voiced = module.NPCSexByNPCID and module.NPCSexByNPCID[id]
+        local voiced
+        if module.NativeAudio then voiced = Native.VoicedSex(module, id)
+        else voiced = module.NPCSexByNPCID and module.NPCSexByNPCID[id] end
         if voiced then
             return voiced ~= sex
         end
     end
     return false
+end
+
+-- Follow-up identity is its existing broadcast line ID; only casting belongs here.
+function DataModules:GetNativeFollowupFile(module, line, speaker, sex)
+    return Native.Followup(module, line, speaker, sex)
 end
 
 --- A greeting's table names its speaker's own voice's file, `{hash}-{voice}`: the line's own
@@ -1068,11 +1292,15 @@ function DataModules:ResolveSoundFile(soundData, instead)
             local playerGenderedFileName = DataModules:AddPlayerGenderToFilename(wantedFileName)
             for _, module in self:GetModules() do
                 local data = module.SoundLengthLookupByFileName
-                if data and module.METADATA.Language == language then
+                if (module.NativeAudio or data) and module.METADATA.Language == language then
                     local fileName = wantedFileName
-                    local length = data[playerGenderedFileName]
+                    local length
+                    if module.NativeAudio then length = Native.Duration(module, playerGenderedFileName)
+                    else length = data[playerGenderedFileName] end
                     if length then
                         fileName = playerGenderedFileName
+                    elseif module.NativeAudio then
+                        length = Native.Duration(module, wantedFileName)
                     else
                         length = data[wantedFileName]
                     end

@@ -277,10 +277,15 @@ local function OwnClip(line, npcID, guid)
     local sex = guid and Utils:GetSexForGUID(guid)
     local tried = {}
     for _, module in DataModules:GetModules() do
-        local bySex = sex and module.FollowupLookupByNPCSex and module.FollowupLookupByNPCSex[speaker]
-        local ofSex = bySex and bySex[line.id] and bySex[line.id][sex]
-        local byLine = module.FollowupLookup and module.FollowupLookup[speaker]
-        local stem = ofSex or byLine and byLine[line.id]
+        local stem
+        if module.NativeAudio then
+            stem = DataModules:GetNativeFollowupFile(module, line.id, speaker, sex)
+        else
+            local bySex = sex and module.FollowupLookupByNPCSex and module.FollowupLookupByNPCSex[speaker]
+            local ofSex = bySex and bySex[line.id] and bySex[line.id][sex]
+            local byLine = module.FollowupLookup and module.FollowupLookup[speaker]
+            stem = ofSex or byLine and byLine[line.id]
+        end
         if stem and not tried[stem] then
             tried[stem] = true
             local probe = { event = Enums.SoundEvent.QuestFollowup, fileName = stem }
