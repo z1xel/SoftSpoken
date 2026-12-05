@@ -59,7 +59,7 @@ function QuestState:Title(id, fallback, request)
         end
         return title
     end
-    if request and C_QuestLog and type(C_QuestLog.RequestLoadQuestByID)=="function" then
+    if request then
         local now = GetTime()
         local previous = ask[id]
         if not previous or now - previous.at >= TITLE_RETRY_INTERVAL then
@@ -118,7 +118,6 @@ end
 -- them before firing QUEST_QUERY_COMPLETE. Never issue a second server query.
 function QuestState:ImportCompletedQuests()
     if not Tracking() then return 0 end
-    if type(GetQuestsCompleted)~="function" then return 0 end
     local ok,completed=pcall(GetQuestsCompleted)
     if not ok or type(completed)~="table" then return 0 end
     local questJournal=Saved()
@@ -135,7 +134,7 @@ function QuestState:ImportCompletedQuests()
 end
 -- The 1.12 log can omit quests under folded category headers. Do not delete
 -- older active entries solely because they weren't enumerated; IsOnQuest is
--- the authoritative check when ClassicAPI provides it.
+-- the authoritative check.
 function QuestState:ReadLog()
     if not Tracking() then return end
     local nextActive={}
@@ -170,7 +169,6 @@ function QuestState:SeedActive(indexedIDs)
     if not Tracking() then return end
     if self.seeded then return end
     self.seeded=true
-    if not C_QuestLog or type(C_QuestLog.IsOnQuest)~="function" then return end
     for id in pairs(indexedIDs) do
         local on=Call(C_QuestLog,"IsOnQuest",id)
         if on and on~=0 then
