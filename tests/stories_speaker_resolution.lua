@@ -342,6 +342,16 @@ equal(R:GetObjectName(8,999999),nil,"missing name is not fabricated")
 local name,locale=R:GetObjectName(8,60516)
 equal(name,"Marrek Stromnur","corpus fallback through one name lookup")
 equal(locale,"enUS","corpus name retains its locale")
+local pack=R.registeredModulesOrdered[1]
+pack.NPCNameLookupByNPCID[60516]=""
+equal(R:GetObjectName(8,60516),"Marrek Stromnur","empty pack label does not hide corpus name")
+pack.NPCNameLookupByNPCID[60516]="Pack label"
+equal(R:GetObjectName(8,60516),"Pack label","existing pack precedence retained")
+pack.NPCNameLookupByNPCID[60516]=nil
+local oldFaction=UnitFactionGroup
+UnitFactionGroup=function() error("unavailable faction") end
+quest(60030,"accept",nil,nil)
+UnitFactionGroup=oldFaction
 local compendium = assert(io.open("SoftSpoken/Modules/Stories/Data/Compendium.lua", "r")):read("*a")
 assert(string.find(compendium,
     '[814] = { "Work for Food", zones = { 1411 }, starter = 3191, races = 8589934770 },',
