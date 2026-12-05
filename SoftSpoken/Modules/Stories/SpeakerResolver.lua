@@ -112,6 +112,13 @@ end
 function SpeakerResolver:ForSound(soundData)
     if type(soundData) ~= "table" then return nil end
 
+    -- A live interaction already resolved its speaker for audio. Use that
+    -- exact snapshot, even if the NPC is now out of view or a different unit
+    -- occupies the interaction token. A captured non-creature stays faceless.
+    if soundData.speakerKind ~= nil then
+        return soundData.speakerKind, PositiveID(soundData.speakerID)
+    end
+
     local stage = self:StageForEvent(soundData.event)
     local indexedKind, indexedID
     if stage then indexedKind, indexedID = self:ForQuest(soundData.questID, stage) end
@@ -123,8 +130,8 @@ function SpeakerResolver:ForSound(soundData)
         return nil
     end
 
-    -- A quest dialog's portrait-only GUID is captured while its NPC exists,
-    -- and outranks a synthetic quest-log GUID. The audio identity is unchanged.
+    -- Compatibility for older clips and non-live producers. New live clips
+    -- use the captured speaker above and do not carry a portrait-only GUID.
     for _, guid in ipairs({ soundData.portraitGUID or false, soundData.unitGUID or false }) do
         if type(guid) == "string" and guid ~= "" then
             local kind = GUIDKind(guid)
