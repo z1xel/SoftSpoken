@@ -17,7 +17,6 @@
     <Include file="EasterEggs.lua"/>
     <Include file="DataModules.lua"/>
     <Include file="FactionCrest.lua"/>
-    <Include file="SpeakerResolver.lua"/>
     <Include file="NarrationSource.lua"/>
     <Include file="Data\VanillaGreetingLengths.lua"/>
     <Include file="GreetingFirst.lua"/>
