@@ -81,8 +81,7 @@ local function FromGUID(kind)
     if kind==types.Item then return "item" end
 end
 local function Candidates(id,stage)
-    local result=Entities:GetStage(id,stage,SafeCall(UnitFactionGroup,"player"))
-    return result and result.participants or {}
+    return Entities:GetSpeakerCandidates(id,stage,SafeCall(UnitFactionGroup,"player"))
 end
 function SpeakerResolver:Name(kind, id, fallback, locale)
     local data = DataModules
