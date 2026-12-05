@@ -236,4 +236,68 @@ assert(string.find(code, "Stages:ReadDialog(event)", 1, true),
     "missing native event-time quest identity")
 assert(not string.find(code, "pcall(QuestIDFor, event)", 1, true),
     "obsolete event-time ID workaround remains")
-print("PASS: Vanilla quest events, IDs, dedup, portrait, defer, manual and greeting without watcher")
+-- A4: native removal is ID-based, never title-based, and does not
+-- interrupt reward narration. Removing a clip mutates the queue.
+local queue = {
+    {questID=101,event=1,title="Same title"},
+    {questID=101,event=2,title="Same title"},
+    {questID=101,event=3,title="Same title"},
+    {questID=202,event=1,title="Same title"},
+    {questID=101,event=6,title="Same title"},
+}
+env.Enums.SoundEvent.IsQuestEvent = function(_, event) return event >= 1 and event <= 3 end
+env.StoriesNarrator.Queued = function() return queue end
+env.StoriesNarrator.Remove = function(_, clip)
+    for i, item in ipairs(queue) do
+        if item == clip then table.remove(queue, i); return end
+    end
+end
+local removal = assert(addon.classicQuestRemovedFrame)
+assert(removal.registered.QUEST_REMOVED)
+removal.scripts.OnEvent(removal,"QUEST_REMOVED",0)
+eq(#queue,5,"invalid removal has no effect")
+removal.scripts.OnEvent(removal,"QUEST_REMOVED",101)
+eq(#queue,3,"remove only matching non-reward quest stages")
+eq(queue[1].event,3,"reward survives removal")
+eq(queue[2].questID,202,"same title on another quest survives")
+eq(queue[3].event,6,"follow-up survives removal")
+
+-- Exercise the real follow-up registration and payload routing.
+local hooks = 0
+env.hooksecurefunc = function() hooks=hooks+1 end
+C_QuestLog.GetTitleForQuestID = function(id) return "Quest "..id end
+dofile("SoftSpoken/Modules/Stories/Followup.lua")
+local followup = env.Followup
+local arms, chats = {}, {}
+function followup:Arm(kind,id,title)
+    arms[#arms+1]={kind=kind,id=id,title=title}
+end
+function followup:OnChat(event,message,sender,guid)
+    chats[#chats+1]={event,message,sender,guid}
+end
+followup:Setup()
+local f=assert(followup.frame)
+assert(f.registered.QUEST_ACCEPTED and f.registered.QUEST_TURNED_IN)
+eq(hooks,0,"no acceptance or reward button hooks")
+followup:Setup()
+eq(followup.frame,f,"follow-up registration is idempotent")
+f.scripts.OnEvent(f,"QUEST_ACCEPTED",2,101)
+eq(arms[1].kind,"start")
+eq(arms[1].id,101,"quest ID, not log index")
+eq(arms[1].title,"Quest 101")
+f.scripts.OnEvent(f,"QUEST_ACCEPTED",2,nil)
+eq(#arms,1,"missing quest ID never guesses from log index")
+f.scripts.OnEvent(f,"QUEST_TURNED_IN",101,250,30)
+eq(arms[2].kind,"end")
+eq(arms[2].id,101)
+f.scripts.OnEvent(f,"QUEST_TURNED_IN",-1,250,30)
+eq(#arms,2,"invalid turn-in ignored")
+_G.arg1,_G.arg2=3,303
+f.scripts.OnEvent(f,"QUEST_ACCEPTED")
+_G.arg1,_G.arg2=nil,nil
+eq(arms[3].id,303,"Vanilla global event payload retained")
+f.scripts.OnEvent(f,"CHAT_MSG_MONSTER_SAY","A line","NPC",nil,nil,nil,nil,nil,nil,nil,nil,nil,"npc-guid")
+eq(#chats,1,"NPC chat still reaches matcher")
+eq(chats[1][4],"npc-guid","chat sender GUID retained")
+assert(not string.find(code,'hooksecurefunc, "AbandonQuest"',1,true),"obsolete abandonment hook")
+print("PASS: Vanilla quest events, native lifecycle payloads, reward preservation, dedup, portrait, defer, manual and greeting without watcher")
