@@ -87,7 +87,7 @@ local function HasVoice(id)
     for _,stage in ipairs(Entities.Stages:Keys()) do
         local kind=Entities.Stages:Event(stage)
         if kind then
-            local ok,request,voiced=pcall(resolver.ResolveQuest,resolver,{event=kind,questID=id},false,true)
+            local ok,request,voiced=pcall(resolver.ResolveQuest,resolver,{event=kind,questID=id},"availability")
             if ok and voiced then result=true;break end
         end
     end
