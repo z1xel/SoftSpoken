@@ -1147,7 +1147,7 @@ setmetatable(getFileNameForEvent,
 --- not the line's own: one quest given by NPCs of different voices is a file per voice.
 ---@param soundData SoundData Its fileName the quest line's own, as getFileNameForEvent names it
 ---@return string|nil
-function DataModules:GetQuestFileForGiver(soundData, onlyModule)
+function DataModules:GetQuestFileForGiver(soundData, onlyModule, line)
     if not Enums.SoundEvent:IsQuestEvent(soundData.event) or
         (not soundData.unitGUID and soundData.speakerKind == nil) then
         return
@@ -1156,12 +1156,13 @@ function DataModules:GetQuestFileForGiver(soundData, onlyModule)
     if not name then
         return
     end
+    line = line or soundData.fileName
     local function FromModule(module)
         if module.NativeAudio then
             local kind = name == "QuestFileLookupByNPCID" and "creature" or "gameobject"
-            return Native.QuestVariant(module, soundData.fileName, kind, id)
+            return Native.QuestVariant(module, line, kind, id)
         end
-        local byGiver = module[name] and module[name][soundData.fileName]
+        local byGiver = module[name] and module[name][line]
         return byGiver and byGiver[id]
     end
     if onlyModule then return FromModule(onlyModule) end
@@ -1178,7 +1179,7 @@ end
 local function CreatureSex(soundData)
     local field, id = GiverLookupKey("Creature", soundData.unitGUID, soundData.speakerID, soundData.speakerKind)
     if field ~= "CreatureByNPCID" or not id then return end
-    if soundData.speakerKind == nil then
+    if soundData.speakerKind == nil and not soundData.speakerResolved then
         soundData.npcSex = soundData.npcSex or Utils:GetSexForGUID(soundData.unitGUID)
     end
     return id, soundData.npcSex
@@ -1285,40 +1286,66 @@ function DataModules:PrepareSound(soundData)
     -- then the line's, in each language before the next, so a voice no pack in the player's
     -- language has yet plays the line in that language rather than the voice in another.
     local line = soundData.fileName
-    -- Casting belongs to the audio language. Keep every eligible stem in
-    -- specificity order, so a missing sex-specific take can fall back to
-    -- the giver's own take before the generic line.
+    -- One pass per language, preserving sex-specific, speaker-specific,
+    -- default and generic ordering across installed packs.
+    local function Assignments(module)
+        if module.NativeAudio and stage then
+            local field, id = GiverLookupKey("QuestFileLookup", soundData.unitGUID,
+                soundData.speakerID, soundData.speakerKind)
+            local record = Stage(module, line)
+            local kind = field == "QuestFileLookupByNPCID" and "creature" or
+                (field == "QuestFileLookupByObjectID" and "gameobject")
+            local sex = soundData.npcSex
+            if kind == "creature" and soundData.speakerKind == nil and not soundData.speakerResolved then
+                local _, actual = CreatureSex(soundData)
+                sex = actual
+            end
+            local exact = kind == "creature" and (sex == 2 or sex == 3) and
+                SelectVariant(record, kind, id, sex) or nil
+            local giver = kind and SelectVariant(record, kind, id) or nil
+            return exact, giver, record and record.default
+        end
+        local record = module.NativeAudio and module.NativeAudio.gossip[line]
+        return self:GetFileForSex(soundData, line, module),
+            self:GetQuestFileForGiver(soundData, module, line), record and record.default
+    end
     local function Candidates(language)
-        local names, seen = {}, {}
+        local exact, giver, defaults, names, seen = {}, {}, {}, {}, {}
+        for _, module in self:GetModules() do
+            if module.METADATA.Language == language then
+                local a, b, c = Assignments(module)
+                if a then table.insert(exact, a) end
+                if b then table.insert(giver, b) end
+                if c then table.insert(defaults, c) end
+            end
+        end
         local function Add(name)
             if type(name) == "string" and name ~= "" and not seen[name] then
                 seen[name] = true
                 table.insert(names, name)
             end
         end
-        for _, module in self:GetModules() do
-            if module.METADATA.Language == language then
-                Add(self:GetFileForSex(soundData, line, module))
-            end
-        end
-        for _, module in self:GetModules() do
-            if module.METADATA.Language == language then
-                Add(self:GetQuestFileForGiver(soundData, module))
-            end
-        end
-        for _, module in self:GetModules() do
-            if module.METADATA.Language == language and module.NativeAudio then
-                local record = stage and Stage(module, line) or
-                    (not stage and module.NativeAudio.gossip[line])
-                Add(record and record.default)
-            end
+        for _, group in ipairs({exact, giver, defaults}) do
+            for _, name in ipairs(group) do Add(name) end
         end
         Add(line)
         Add(GreetingOfVoice(line))
         return names
     end
     if self:ResolveSoundFile(soundData, nil, Candidates) then
-        return true
+        -- Grade the recording actually selected, in its own pack. A generic
+        -- take is not evidence of speaker-specific casting.
+        local match = 0
+        if stage and soundData.module and soundData.speakerID then
+            local exact, giver = Assignments(soundData.module)
+            local function IsSelected(stem)
+                return stem and (soundData.fileName == stem or
+                    soundData.fileName == self:AddPlayerGenderToFilename(stem))
+            end
+            if IsSelected(exact) then match = 2
+            elseif IsSelected(giver) then match = 1 end
+        end
+        return true, nil, match
     end
     soundData.fileName = line
 
