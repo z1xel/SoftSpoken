@@ -216,6 +216,22 @@ local function SetupStartup()
         module.RefreshConfig=function() end
     end
     SlashCmdList={}
+    -- The native API contract is present in these storage lifecycle fixtures.
+    -- ImportSavedVariables is deliberately independent of that contract.
+    local noop=function() end
+    env.SoundUtils={BackendError=function() return nil end}
+    UnitGUID=noop
+    C_QuestLog={GetQuestDialogInfo=noop,GetQuestIDForLogIndex=noop,GetTitleForQuestID=noop,
+        RequestLoadQuestByID=noop,IsOnQuest=noop}
+    GetQuestsCompleted=noop
+    C_CreatureInfo={GetCreatureID=noop,GetCreatureInfoByID=noop,RequestLoadCreatureByID=noop}
+    SetPortraitTextureFromCreatureDisplayID=noop
+    C_Item={GetItemIconByID=noop}
+    C_GossipInfo={GetOptions=noop,SelectOption=noop,SelectOptionByIndex=noop}
+    C_Timer={After=noop}
+    RunNextFrame=noop
+    C_DurationUtil={CreateDuration=noop}
+    Enum={StatusBarInterpolation={},StatusBarTimerDirection={}}
     dofile("SoftSpoken/Startup.lua")
     return env.StartupController
 end
