@@ -1,5 +1,5 @@
 -- Stories quest detail pages use Core's shared 1.12 parchment.
--- QuestDialogue resolves text; SpeakerResolver resolves speaker identities,
+-- QuestDialogue resolves text; DataModules prepares narration,
 -- while the page handles presentation without owning narration or window layout.
 SSCQuestPage = SSCQuestPage or {}
 local QuestPage=SSCQuestPage
@@ -21,7 +21,7 @@ local function API(f,...)
     if ok then return one,two end
 end
 local function SoundData(id,stage)
-    return VoiceOver.SpeakerResolver:ResolveQuest({
+    return VoiceOver.DataModules:PrepareQuest({
         event=Stages:Event(stage),questID=id,title=QuestCatalog:Title(id,true),
         text=QuestDialogue:Text(id,stage),origin="Azeroth's Compendium",
     })
