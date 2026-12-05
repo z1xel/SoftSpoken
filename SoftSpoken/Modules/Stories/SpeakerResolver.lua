@@ -187,7 +187,16 @@ function SpeakerResolver:ResolveQuest(request)
     if not best then
         -- The inherited giver is only a fallback for incomplete stage metadata;
         -- never substitute it for one of the explicit eligible participants.
-        local kind, speaker = self:ForQuest(id, stage)
+        local kind, speaker
+        -- Do not select an opposite-faction participant from the old giver
+        -- table when the corpus explicitly excludes every stage candidate.
+        local faction = SafeCall(UnitFactionGroup,"player")
+        local all = id and Entities:GetParticipants(id) or {}
+        local excluded = false
+        for _, participant in ipairs(all) do
+            if participant.faction and participant.faction ~= faction then excluded = true end
+        end
+        if not excluded then kind, speaker = self:ForQuest(id, stage) end
         Consider(kind, speaker)
     end
     return best, bestVoiced and true or false
