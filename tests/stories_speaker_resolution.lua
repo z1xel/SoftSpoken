@@ -15,7 +15,7 @@ UnitGUID = function(unit) if unit == "npc" then return currentGUID end end
 
 VoiceOver = setmetatable({
     Enums = {
-        SoundEvent = { QuestAccept = 1, QuestProgress = 2, QuestComplete = 3, Gossip = 5 },
+        SoundEvent = { QuestAccept = 1, QuestProgress = 2, QuestComplete = 3, QuestGreeting = 4, Gossip = 5, QuestFollowup = 6 },
         GUID = { Creature = 8, Vehicle = 9, GameObject = 11, Item = 3, Player = 2,
             IsCreature = function(self, kind) return kind == self.Creature or kind == self.Vehicle end },
     },
