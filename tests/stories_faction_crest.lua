@@ -115,8 +115,12 @@ UnitGUID=function(unit) return unit=="npc" and "npc:448" or nil end
 C_CreatureInfo.GetCreatureID=function(guid)
     return guid=="npc:448" and 448 or nil
 end
-local live=prep(345)
-expect(live.kind,"creature","identified live NPC uses ClassicAPI")
+local live=Player:Prepare({event=VoiceOver.Enums.SoundEvent.QuestAccept,
+    questID=345,unitGUID="npc:448",speakerKind="Creature",speakerID=448,
+    name="Sample quest giver",fileName="345-accept",filePath="sample.mp3"}).present.portrait
+expect(live.kind,"creature","captured live NPC uses ClassicAPI")
+expect(live.creatureID,448,"captured speaker supplies portrait")
+expect(prep(345).kind,"model","name-only clip must not acquire a new creature ID")
 expect(live.fallback.texture,ALLIANCE,"live NPC fallback is faction crest")
 UnitName=nil
 UnitGUID=nil
