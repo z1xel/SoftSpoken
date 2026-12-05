@@ -39,7 +39,7 @@ UnitClass = function() return "Mage" end
 UnitRace = function() return "Human" end
 UnitSex = function() return 3 end
 
-local frame, fallbackCalls
+local frame, panelType
 CreateFrame = function()
     local f={ events={}, scripts={} }
     function f:RegisterEvent(eventName) self.events[eventName]=true end
@@ -48,12 +48,13 @@ CreateFrame = function()
     return f
 end
 VoiceOver = {
-    GetQuestID = function() return state.id end,
-    Utils = { GetNPCName=function() return state.npc end },
-    DataModules = { GetQuestID=function(self, source, title, npc, text)
-        fallbackCalls={source=source,title=title,npc=npc,text=text}
-        return state.fallback
-    end },
+    GetQuestID = function() error("obsolete accessor used") end,
+    DataModules = {GetQuestID=function() error("fuzzy lookup used") end},
+    C_QuestLog = {GetQuestDialogInfo=function()
+        local stage=({[1]="accept",[2]="progress",[3]="complete"})[panelType]
+        if not stage then return nil end
+        return {panelType=panelType,questID=state.id,title=state.title,text=state[stage]}
+    end},
 }
 dofile("SoftSpoken/Modules/Stories/QuestEntities.lua")
 dofile("SoftSpoken/Modules/Stories/QuestDialogue.lua")
@@ -78,33 +79,33 @@ eq(SpokenQuestsText[101].accept,"Base acceptance.","original corpus unmodified")
 -- Capture all three live quest stages through the actual event callback.
 local notices={}
 dialogue.onCaptured=function(id,stage) notices[#notices+1]={id=id,stage=stage} end
+panelType=1
 frame.scripts.OnEvent(frame,"QUEST_DETAIL")
 eq(journal.dialogueByLocale.enUS[101].accept,"Actual quest offer.","NPC acceptance recorded")
 eq(dialogue:Text(101,"accept"),"Actual quest offer.","fresh capture becomes authoritative")
+panelType=2
 frame.scripts.OnEvent(frame,"QUEST_PROGRESS")
 eq(journal.dialogueByLocale.enUS[101].progress,"Actual progress.","NPC progress recorded")
+panelType=3
 frame.scripts.OnEvent(frame,"QUEST_COMPLETE")
 eq(journal.dialogueByLocale.enUS[101].complete,"Actual reward.","NPC completion recorded")
 eq(notices[1].stage,"accept","acceptance refresh notification")
 eq(notices[2].stage,"progress","progress refresh notification")
 eq(notices[3].stage,"complete","completion refresh notification")
 
--- When the client returns no quest ID, retain the original title/NPC/text
--- resolution, and store the result in the same character journal.
+-- Missing IDs and stale panel snapshots cannot write to the journal.
+panelType=1
 state.id=0
-state.fallback=104
-frame.scripts.OnEvent(frame,"QUEST_DETAIL")
-eq(fallbackCalls.source,"accept","fallback uses correct stage")
-eq(fallbackCalls.title,"A Quest","fallback uses on-screen quest title")
-eq(fallbackCalls.npc,"Quest Giver","fallback uses on-screen NPC")
-eq(fallbackCalls.text,"Actual quest offer.","fallback uses on-screen dialogue")
-eq(journal.dialogueByLocale.enUS[104].accept,"Actual quest offer.","fallback quest captured")
-eq(notices[4].id,104,"fallback capture notifies observers")
-
--- No valid ID or text means no mutation or notification.
-state.fallback=nil
-state.accept=""
 local count=#notices
+frame.scripts.OnEvent(frame,"QUEST_DETAIL")
+eq(#notices,count,"missing native ID does not guess")
+state.id=104
+panelType=2
+frame.scripts.OnEvent(frame,"QUEST_DETAIL")
+eq(#notices,count,"mismatched panel does not capture")
+panelType=1
+state.id=0
+state.accept=""
 frame.scripts.OnEvent(frame,"QUEST_DETAIL")
 eq(#notices,count,"empty dialogue not stored")
 state.accept="Something"
