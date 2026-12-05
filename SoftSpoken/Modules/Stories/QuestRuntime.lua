@@ -639,22 +639,18 @@ function StoriesAddon:Initialize(worldReady)
         StaticPopup_Show("VOICEOVER_REDUX_DUPLICATE_ADDON")
     end
 
-    -- The core queue has a stable questID on each clip. In 1.12 the old
-    -- AbandonQuest hook compared a non-existent `questName` field; it could
-    -- never match the clips actually created by NarrationSource.lua.
-    --
-    -- ClassicAPI emits QUEST_REMOVED with the real ID after the quest leaves
-    -- the log. This can also happen on a turn-in: never clear the reward
-    -- recording on that event, because its narration may still be playing.
-    local function RemoveQuestClips(questID, title, keepReward)
-        if type(questID) ~= "number" or questID <= 0 then questID = nil end
-        if (not questID) and (type(title) ~= "string" or title == "") then return end
+    -- Native removal covers both abandonment and turn-in. Keep reward
+    -- narration queued: QUEST_REMOVED alone is not proof of abandonment.
+    local removedFrame = CreateFrame("Frame")
+    removedFrame:RegisterEvent("QUEST_REMOVED")
+    removedFrame:SetScript("OnEvent", function(_, event, questID)
+        if event ~= "QUEST_REMOVED" then return end
+        questID = NotSecret(questID or arg1)
+        if type(questID) ~= "number" or questID <= 0 or questID ~= math.floor(questID) then return end
         local toRemove = {}
         for _, clip in ipairs(StoriesNarrator:Queued()) do
             if Enums.SoundEvent:IsQuestEvent(clip.event) and
-               (not keepReward or clip.event ~= Enums.SoundEvent.QuestComplete) and
-               ((questID and clip.questID == questID) or
-                ((not questID) and clip.title == title)) then
+                clip.event ~= Enums.SoundEvent.QuestComplete and clip.questID == questID then
                 table.insert(toRemove, clip)
             end
         end
@@ -662,38 +658,11 @@ function StoriesAddon:Initialize(worldReady)
             StoriesNarrator:Remove(toRemove[i])
         end
         if getn(toRemove) > 0 then
-            Debug:Record("quest-removed-audio", format("Removed %d clip(s) for quest %s",
-                getn(toRemove), tostring(questID or title)))
+            Debug:Record("quest-removed-audio", format("Removed %d clip(s) for quest %d",
+                getn(toRemove), questID))
         end
-    end
-
-    -- Prefer ClassicAPI's authoritative quest ID over the legacy post-call
-    -- AbandonQuest hook. A removal event alone does not say *why* the quest
-    -- disappeared, so leave completion dialogue queued on this path.
-    local removedFrame = CreateFrame("Frame")
-    local hasRemovedEvent = pcall(removedFrame.RegisterEvent, removedFrame, "QUEST_REMOVED")
-    if hasRemovedEvent then
-        removedFrame:SetScript("OnEvent", function(_, event, questID)
-            if event == "QUEST_REMOVED" then
-                RemoveQuestClips(NotSecret(questID or arg1), nil, true)
-            end
-        end)
-        self.classicQuestRemovedFrame = removedFrame
-    else
-        -- No ClassicAPI event: keep vanilla abandonment support and match the
-        -- actual `title` field, rather than the never-populated questName.
-        if C_QuestLog and C_QuestLog.AbandonQuest and hooksecurefunc then
-            pcall(hooksecurefunc, C_QuestLog, "AbandonQuest", function()
-                local id = C_QuestLog.GetAbandonQuest and C_QuestLog.GetAbandonQuest()
-                RemoveQuestClips(id, nil, false)
-            end)
-        elseif AbandonQuest and hooksecurefunc then
-            pcall(hooksecurefunc, "AbandonQuest", function()
-                local title = GetAbandonQuestName and GetAbandonQuestName()
-                RemoveQuestClips(nil, title, false)
-            end)
-        end
-    end
+    end)
+    self.classicQuestRemovedFrame = removedFrame
 
     if QuestLog_Update then
         hooksecurefunc("QuestLog_Update", function()
@@ -744,7 +713,7 @@ function StoriesAddon:Initialize(worldReady)
         Spoken:RegisterCallback("PART_SWITCHED", function(key, on)
             if key == "quests" and not on then
                 self:ClearPendingRead()
-                if Followup then Followup.armed = {}; Followup.recentlyArmed = {} end
+                if Followup then Followup.armed = {} end
             elseif key == "gossip" and not on then
                 -- Invalidate any already scheduled greeting/gossip timer.
                 deferredEventGeneration.QUEST_GREETING = (deferredEventGeneration.QUEST_GREETING or 0) + 1
