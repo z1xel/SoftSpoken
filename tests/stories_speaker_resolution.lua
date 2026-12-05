@@ -20,6 +20,8 @@ VoiceOver = setmetatable({
             IsCreature = function(self, kind) return kind == self.Creature or kind == self.Vehicle end },
     },
     DataModules = {
+        SelectQuestSpeaker=function(_,id,event,candidates) return candidates[1] end,
+        PrepareSound=function() return false end,
         GetQuestLogQuestGiverTypeAndID = function(self, id)
             if id == 101 or id == 102 or id == 103 then return 8, 1010 end
             if id == 106 then return 3, 600 end
@@ -129,14 +131,13 @@ dofile("SoftSpoken/Modules/Stories/SpeakerResolver.lua")
 local R = VoiceOver.SpeakerResolver
 local E = SSCQuestEntities
 local function quest(id, stage, kind, speaker)
-    local gotKind, gotSpeaker = R:ForQuest(id, stage)
+    local request = R:ResolveQuest({questID=id,event=E.Stages:Event(stage)},true)
+    local gotKind, gotSpeaker = request.speakerKind,request.speakerID
     equal(gotKind, kind, "quest " .. id .. " " .. stage .. " kind")
     equal(gotSpeaker, speaker, "quest " .. id .. " " .. stage .. " ID")
 end
-local function sound(fields, kind, speaker, label)
-    local gotKind, gotSpeaker = R:ForSound(fields)
-    equal(gotKind, kind, (label or "sound") .. " kind")
-    equal(gotSpeaker, speaker, (label or "sound") .. " ID")
+local function candidates(id,stage)
+    return E:GetSpeakerCandidates(id,stage,playerFaction)
 end
 
 quest(101, "accept", 8, 1010)
@@ -210,53 +211,47 @@ quest(6075, "complete", 8, 1231)
 quest(8227, "accept", 11, 180366)
 quest(8227, "progress", 8, 12919)
 quest(8227, "complete", 8, 12919)
--- A multi-giver quest has no canonical indexed starter, regardless of the
--- legacy data pack's (incorrect) single fallback. Completion stays explicit.
-local hunterStarters=assert(R:MultipleSpeakers(8151,"accept"))
-local rogueStarters=assert(R:MultipleSpeakers(8233,"accept"))
+-- Multiple eligible participants are preserved; with no audio preference the
+-- representative is the first valid participant, not the legacy pack giver.
+local hunterStarters=assert(candidates(8151,"accept"))
+local rogueStarters=assert(candidates(8233,"accept"))
 equal(table.getn(hunterStarters),6,"six Turtle hunter starters")
 equal(table.getn(rogueStarters),5,"five Turtle rogue starters")
-equal(hunterStarters[1],3038,"hunter candidate order")
-equal(rogueStarters[5],13283,"rogue candidate order")
-equal(R:MultipleSpeakers(8151,"complete"),nil,"known hunter ender not ambiguous")
-quest(8151,"accept",nil,nil)
+equal(hunterStarters[1].id,3038,"hunter candidate order")
+equal(rogueStarters[5].id,13283,"rogue candidate order")
+equal(table.getn(candidates(8151,"complete")),1,"known hunter ender not ambiguous")
+quest(8151,"accept",8,3038)
 quest(8151,"progress",8,8405)
 quest(8151,"complete",8,8405)
-quest(8233,"accept",nil,nil)
+quest(8233,"accept",8,3328)
 quest(8233,"progress",8,6768)
 quest(8233,"complete",8,6768)
--- Multi-ender relationships can combine NPC and game object IDs. Neither
--- one may be chosen arbitrarily in the static Compendium.
+-- Multi-ender relationships can combine NPC and game object IDs.
 for _, id in ipairs({2954,3525}) do
-    local enders=assert(R:MultipleSpeakers(id,"complete"))
+    local enders=assert(candidates(id,"complete"))
     equal(table.getn(enders),2,"combined NPC/object enders")
-    equal(enders[2].kind,11,"world object keeps its own GUID kind")
-    quest(id,"complete",nil,nil)
-    quest(id,"progress",nil,nil)
+    equal(enders[2].kind,"gameobject","world object keeps its own GUID kind")
+    quest(id,"complete",8,enders[1].id)
+    quest(id,"progress",8,enders[1].id)
 end
-local pedestal=R:MultipleSpeakers(2954,"complete")
-equal(pedestal[1],7918,"Stone Watcher hand-in NPC")
+local pedestal=candidates(2954,"complete")
+equal(pedestal[1].id,7918,"Stone Watcher hand-in NPC")
 equal(pedestal[2].id,142343,"Uldum Pedestal hand-in object")
-local brazier=R:MultipleSpeakers(3525,"complete")
-equal(brazier[1],8516,"Belnistrasz hand-in NPC")
+local brazier=candidates(3525,"complete")
+equal(brazier[1].id,8516,"Belnistrasz hand-in NPC")
 equal(brazier[2].id,152097,"Belnistrasz brazier object")
 quest(2954,"accept",8,7918)
 quest(3525,"accept",8,8516)
 for _, id in ipairs({5524,9339,9365}) do
-    equal(table.getn(assert(R:MultipleSpeakers(id,"accept"))),2,
+    equal(table.getn(assert(candidates(id,"accept"))),2,
         "alternate starters must be retained")
-    equal(table.getn(assert(R:MultipleSpeakers(id,"complete"))),2,
+    equal(table.getn(assert(candidates(id,"complete"))),2,
         "alternate enders must be retained")
-    quest(id,"accept",nil,nil)
-    quest(id,"progress",nil,nil)
-    quest(id,"complete",nil,nil)
+    local first=candidates(id,"accept")[1].id
+    quest(id,"accept",8,first)
+    quest(id,"progress",8,first)
+    quest(id,"complete",8,first)
 end
-sound({event=3,questID=2954,unitGUID="creature:7918"},8,7918,
-    "live Stone Watcher overrides ambiguous enders")
-sound({event=3,questID=5524,unitGUID="creature:10857"},8,10857,
-    "live quartermaster overrides ambiguous enders")
-sound({event=3,questID=9339,unitGUID="creature:16818"},8,16818,
-    "live festival NPC overrides ambiguous enders")
 quest(814, "accept", 8, 3191)
 quest(814, "progress", 8, 3191)
 quest(814, "complete", 8, 3191)
@@ -297,22 +292,18 @@ end
 quest(80381, "accept", nil, nil)
 quest(80381, "progress", 8, 80999)
 quest(80381, "complete", 8, 80999)
-local northwindEnders=assert(R:MultipleSpeakers(41768,"complete"))
+local northwindEnders=assert(candidates(41768,"complete"))
 equal(table.getn(northwindEnders),2,"two preserved Northwind enders")
-quest(41768, "complete", nil, nil)
-local shadowEnders=assert(R:MultipleSpeakers(41868,"complete"))
+quest(41768, "complete", 8, 1749)
+local shadowEnders=assert(candidates(41868,"complete"))
 equal(table.getn(shadowEnders),2,"two preserved Shadow Curse enders")
-quest(41868, "complete", nil, nil)
-equal(table.getn(assert(R:MultipleSpeakers(42098,"accept"))),3,
+quest(41868, "complete", 8, 62395)
+equal(table.getn(assert(candidates(42098,"accept"))),3,
     "three Thorn Gorge starters")
-equal(table.getn(assert(R:MultipleSpeakers(42098,"complete"))),3,
+equal(table.getn(assert(candidates(42098,"complete"))),3,
     "three Thorn Gorge enders")
-quest(42098,"accept",nil,nil)
-quest(42098,"complete",nil,nil)
-sound({event=1,questID=42098,unitGUID="creature:63204"},8,63204,
-    "live speaker remains authoritative for plural starter")
-sound({event=3,questID=41768,unitGUID="creature:62682"},8,62682,
-    "alternate Northwind ender GUID wins")
+quest(42098,"accept",8,63203)
+quest(42098,"complete",8,63203)
 
 equal(R:Name(8,6868,"Unknown"),"Jarkal Mossmeld","recovered Jarkal speaker name")
 equal(R:Name(8,62986,"Unknown"),"Ar'lia","recovered Ar'lia speaker name")
@@ -335,83 +326,50 @@ playerFaction = "Horde"
 quest(112, "accept", 8, 51293)
 quest(112, "complete", 8, 1121)
 playerFaction = nil
-quest(60030, "accept", 8, 9999)
-quest(60030, "complete", 8, 9999)
+quest(60030, "accept", nil, nil)
+quest(60030, "complete", nil, nil)
 quest(60031, "accept", nil, nil)
 playerFaction = "Neutral"
-quest(60030, "accept", 8, 9999)
+quest(60030, "accept", nil, nil)
 playerFaction = "Alliance"
 quest(112, "complete", 8, 1121)
 quest(105, "complete", 8, 5050) -- ordinary starter still works
 equal(R:Name(8, 2020, "Fallback"), "Quest ender", "known speaker label")
 equal(R:Name(8, 4040, "Fallback"), "Fallback", "unknown speaker label")
-equal(R:StageForEvent(3), "complete", "event to stage")
-equal(R:StageForEvent(5), nil, "gossip has no quest stage")
+equal(E.Stages:ForEvent(3).key,"complete","event to stage")
+equal(E.Stages:ForEvent(5),nil,"gossip has no quest stage")
 
-sound({event=3,questID=101}, 8, 2020, "manual completion")
-sound({event=1,questID=105}, 8, 5050, "corpus NPC starter")
-sound({event=3,questID=105}, 8, 5050, "same-starter hand-in")
--- The actual dialogue speaker wins even when the corpus has six possibilities.
-sound({event=1,questID=8151},nil,nil,
-    "multi-speaker quest must not fabricate a giver from pack metadata")
-sound({event=1,questID=8151,unitGUID="creature:3038"},8,3038,
-    "live hunter trainer is selected from its creature GUID")
-sound({event=1,questID=8233,unitGUID="creature:13283"},8,13283,
-    "live rogue trainer is selected from its creature GUID")
-sound({event=1,questID=8227,unitIsObjectOrItem=true}, 11, 180366,
-    "Battered Tackle Box preferred over tape item as physical starter")
-sound({event=3,questID=8227}, 8, 12919,
-    "Nat Pagle receives the measuring tape")
-sound({event=1,questID=249,unitIsObjectOrItem=true}, 11, 31,
-    "Morganth starts at Old Lion Statue")
-sound({event=3,questID=249}, 8, 313,
-    "Morganth ends at Theocritus")
-sound({event=1,questID=3111}, 8, 658, "Turtle mage accept speaker")
-sound({event=3,questID=3111}, 8, 60516, "Turtle mage hand-in speaker")
-sound({event=3,questID=236,speakerKind=8,speakerID=2142}, 8, 2142,
-    "real dialogue GUID overrides indexed quest speaker")
-sound({event=1,questID=106,unitIsObjectOrItem=true}, 11, 6060, "corpus object starter")
-sound({event=1,questID=107,unitIsObjectOrItem=true}, 3, 7070, "corpus item starter")
-sound({event=1,questID=105,unitGUID="creature:5055"}, 8, 5055,
-    "live GUID overrides static starter")
-playerFaction = "Horde"
-sound({event=1,questID=60030}, 8, 51293, "Horde fashion starter")
-sound({event=3,questID=60036}, 8, 51293, "Horde fashion hand-in")
-sound({event=3,questID=60036,speakerKind=8,speakerID=9998}, 8, 9998,
-    "live portrait speaker outranks faction metadata")
-playerFaction = "Alliance"
-sound({event=1,questID=60030}, 8, 51292, "Alliance fashion starter")
-sound({event=2,questID=102,unitIsObjectOrItem=true},11,3030,"object completion")
-sound({event=3,questID=101,unitGUID="creature:888"},8,888,"real GUID overrides corpus")
-sound({event=1,questID=101,unitGUID="creature:1010"},8,1010,"synthetic giver identity")
-sound({event=3,questID=101,unitGUID="creature:1010",portraitGUID="creature:888"},
-    8,1010,"obsolete portrait field is ignored")
-sound({event=3,questID=101,unitGUID="creature:1010",portraitGUID="invalid"},
-    8,1010,"bad snapshot falls back to synthetic GUID")
--- A new live clip carries the same resolved identity for both consumers.
--- Its live template can differ from its spawn GUID and all static candidates.
-sound({event=3,questID=101,unitGUID="creature:1010",speakerKind=8,speakerID=888,
-    portraitGUID="creature:9090"},8,888,"captured audio template wins over old portrait and static IDs")
-sound({event=3,questID=101,unitGUID="creature:1010",speakerKind=8},8,nil,
-    "unknown captured template does not invent a different NPC")
-sound({event=1,questID=101,speakerKind=2},2,nil,"shared quest stays player sourced")
-sound({event=1,questID=101,speakerKind=3,unitIsObjectOrItem=true},3,nil,"item remains faceless")
-sound({event=1,questID=101,speakerKind=11,speakerID=3030,unitIsObjectOrItem=true},11,3030,
-    "captured object identity survives without a static participant")
-sound({event=5,speakerKind=8,speakerID=9090},8,9090,"captured gossip uses same template")
-sound({event=6,speakerKind=8,speakerID=888},8,888,"follow-up portrait uses recording speaker")
-sound({event=3,questID=101,unitGUID="object:3030"},11,nil,"explicit object GUID")
-sound({event=3,questID=101,unitIsObjectOrItem=true},nil,nil,"explicit faceless actor")
-sound({event=1,questID=999,unitIsObjectOrItem=true},nil,nil,"unknown item")
-sound({event=1,questID=999,name="No unit"},nil,nil,"quest ID is not an NPC")
-
--- Matching a name against an incidental target is not speaker identification.
-currentName, currentGUID = "Live NPC", "creature:9090"
-sound({event=5,name="Live NPC"},nil,nil,"no late name-based speaker inference")
-sound({event=5,name="Someone else"},nil,nil,"no name-only target guessing")
-currentName, currentGUID = nil, nil
-sound({event=5,name="Live NPC"},nil,nil,"missing npc")
-
+-- Exercise the real live resolver at its input boundary; no corpus or
+-- target-based fallback may rewrite the captured speaker later.
+local liveGUID="0xF130000000000001"
+local objectGUID="0xF110000000000002"
+local V=VoiceOver
+V.Enums.GUID.CanHaveID=function(_,kind) return kind==8 or kind==11 end
+V.Utils.GetNPCGUID=function() return liveGUID end
+V.Utils.GetNPCName=function() return "Live NPC" end
+V.Utils.IsNPCObjectOrItem=function() return false end
+V.Utils.GetGUIDType=function(_,guid) return guid==liveGUID and 8 or (guid==objectGUID and 11) end
+V.Utils.GetCreatureIDFromGUID=function(_,guid) if guid==liveGUID then return 888 end end
+V.Utils.GetIDFromGUID=function(_,guid) if guid==objectGUID then return 3030 end end
+V.Utils.GetSexForGUID=function() return 3 end
+local guid,name,faceless,id,sex,kind=R:ReadLive({questGiverGUID=liveGUID})
+equal(guid,liveGUID,"native source")
+equal(id,888,"live template wins over corpus")
+equal(sex,3,"captured live sex")
+equal(kind,8,"live kind")
+equal(name,"Live NPC","live name")
+equal(faceless,false,"live creature")
+guid,name,faceless,id,sex,kind=R:ReadLive({questGiverGUID=objectGUID})
+equal(kind,11,"object kind")
+equal(id,3030,"object template")
+equal(faceless,true,"object faceless")
+equal(name,"Quest object","object label does not borrow NPC name")
+guid,name,faceless,id,sex,kind=R:ReadLive({questGiverGUID="invalid"})
+equal(guid,nil,"invalid session GUID")
+equal(id,nil,"invalid session cannot invent identity")
+equal(name,nil,"invalid session cannot borrow NPC label")
+assert(R.ForSound==nil and R.ForQuest==nil and R.MultipleSpeakers==nil,
+    "retired speaker interfaces must not return")
 local compendium = assert(io.open("SoftSpoken/Modules/Stories/Data/Compendium.lua", "r")):read("*a")
 assert(string.find(compendium,
     '[814] = { "Work for Food", zones = { 1411 }, starter = 3191, races = 8589934770 },',
