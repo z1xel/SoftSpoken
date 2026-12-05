@@ -20,9 +20,6 @@ local function API(f,...)
     local ok,one,two=pcall(f,...)
     if ok then return one,two end
 end
-local function Data()
-    return VoiceOver and VoiceOver.DataModules
-end
 local function SoundData(id,stage)
     return VoiceOver.SpeakerResolver:ResolveQuest({
         event=Stages:Event(stage),questID=id,title=QuestCatalog:Title(id,true),
