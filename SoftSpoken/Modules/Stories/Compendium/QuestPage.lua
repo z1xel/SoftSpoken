@@ -51,7 +51,7 @@ local function Play(request,stage)
     -- Queueing mutates SoundData; retain the page's chosen speaker unchanged.
     local clip={}
     for key,value in pairs(request) do clip[key]=value end
-    v.StoriesNarrator:PlayNow(clip)
+    v.StoriesNarrator:PlayResolved(clip)
 end
 -- Compatibility for consumers of the original Compendium text entrypoint.
 -- This is a delegate only; the implementation now lives in QuestDialogue.
