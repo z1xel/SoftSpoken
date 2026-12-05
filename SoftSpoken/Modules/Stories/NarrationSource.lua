@@ -303,28 +303,24 @@ end
 --- speaking.
 ---@param soundData SoundData
 ---@return boolean queued
-function StoriesNarrator:PlayNow(soundData)
+function StoriesNarrator:PlayNow(soundData, prepared)
     if not soundData.origin then soundData.origin = self.origin end
     if not self.source then
         Debug:Record("player-missing", "The shared narration source is not initialized")
         return false
     end
-    local found, why = DataModules:PrepareSound(soundData)
-    if not found then
-        Debug:Record("data-lookup-failed", format("No sound entry for event %s, quest ID %s: %s",
-            Enums.SoundEvent:GetName(soundData.event) or tostring(soundData.event), tostring(soundData.questID or "none"),
-            tostring(why)))
-        return false
+    if prepared then
+        if not soundData.filePath or (Debug.IsMockingMissingVoice and Debug:IsMockingMissingVoice()
+            and Enums.SoundEvent:IsQuestEvent(soundData.event)) then return false end
+    else
+        local found, why = DataModules:PrepareSound(soundData)
+        if not found then
+            Debug:Record("data-lookup-failed", format("No sound entry for event %s, quest ID %s: %s",
+                Enums.SoundEvent:GetName(soundData.event) or "unknown", tostring(soundData.questID or "none"),
+                tostring(why)))
+            return false
+        end
     end
-    return self:PlayResolved(soundData)
-end
-
--- Manual playback of a request whose recording is already selected.
--- Preserve the ordinary FIFO behavior; PlayPreparedNow is the separate
--- explicit interrupt path used by live dialog controls.
-function StoriesNarrator:PlayResolved(soundData)
-    if not self.source or not soundData.filePath then return false end
-    if not soundData.origin then soundData.origin = self.origin end
     self:Prepare(soundData)
     local queued = self:SourceOf(soundData):PlayNow(soundData)
     return queued and true or false
