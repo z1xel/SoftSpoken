@@ -40,7 +40,12 @@ function ReportButton:TargetForGUID(guid)
         return nil
     end
 
-    local readID, id = pcall(Utils.GetIDFromGUID, Utils, guid)
+    local readID, id
+    if guidType == Enums.GUID.GameObject then
+        readID, id = pcall(Utils.GetIDFromGUID, Utils, guid)
+    else
+        readID, id = pcall(Utils.GetCreatureIDFromGUID, Utils, guid)
+    end
     if not readID or not id then
         return nil
     end
@@ -52,7 +57,14 @@ end
 --- playing, and offering Report, after the quest frame has closed.
 function ReportButton:TargetForClip(clip)
     if not clip then return nil end
-    return self:TargetForQuest(clip.questID, clip.event) or self:TargetForGUID(clip.unitGUID)
+    local target = self:TargetForQuest(clip.questID, clip.event)
+    if target then return target end
+    if clip.speakerKind ~= nil then
+        local id = clip.speakerID
+        if not id or not Enums.GUID:CanHaveID(clip.speakerKind) then return nil end
+        return format(clip.speakerKind == Enums.GUID.GameObject and "object/%d" or "npc/%d", id)
+    end
+    return self:TargetForGUID(clip.unitGUID)
 end
 
 --- What the player is looking at, preferring the quest they can see over the NPC showing it.
