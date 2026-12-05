@@ -859,8 +859,14 @@ local function GossipNameKey(soundData)
 end
 
 local function GossipLookupKey(soundData)
-    if soundData.unitGUID then
-        return GiverLookupKey("GossipLookup", soundData.unitGUID, soundData.speakerID, soundData.speakerKind)
+    if soundData.unitGUID or soundData.speakerKind ~= nil then
+        local field, id = GiverLookupKey("GossipLookup", soundData.unitGUID, soundData.speakerID, soundData.speakerKind)
+        if field then return field, id end
+        local kind = soundData.speakerKind
+        if kind and (Enums.GUID:IsCreature(kind) or kind == Enums.GUID.GameObject) then
+            return GossipNameKey(soundData)
+        end
+        return nil
     end
     return GossipNameKey(soundData)
 end
@@ -957,13 +963,15 @@ function DataModules:GetNPCGossipTextHash(soundData)
     local field, key = GossipLookupKey(soundData)
     if not field or key == nil then return nil end
     local result = MatchGossip(self, field, key, soundData.text)
-    if soundData.unitGUID and (not result or result.similarity == 0) then
-        -- A verified speaker can have a legacy name-only recording. Do not
-        -- let a different NPC's fuzzy name match override known ID evidence.
+    if soundData.unitGUID and (not result or result.text ~= soundData.text) then
+        -- A name-only exact line can fill a gap in the ID lookup, but never
+        -- displace an exact ID match or replace a known ID with a fuzzy name.
         local nameField, nameKey = GossipNameKey(soundData)
-        local fallback = MatchGossip(self, nameField, nameKey, soundData.text)
-        if fallback and (not result or fallback.text == soundData.text) then
-            result = fallback
+        if nameField ~= field or nameKey ~= key then
+            local fallback = MatchGossip(self, nameField, nameKey, soundData.text)
+            if fallback and (not result or fallback.text == soundData.text) then
+                result = fallback
+            end
         end
     end
     return result and result.value
@@ -1139,23 +1147,26 @@ setmetatable(getFileNameForEvent,
 --- not the line's own: one quest given by NPCs of different voices is a file per voice.
 ---@param soundData SoundData Its fileName the quest line's own, as getFileNameForEvent names it
 ---@return string|nil
-function DataModules:GetQuestFileForGiver(soundData)
-    if not Enums.SoundEvent:IsQuestEvent(soundData.event) or not soundData.unitGUID then
+function DataModules:GetQuestFileForGiver(soundData, onlyModule)
+    if not Enums.SoundEvent:IsQuestEvent(soundData.event) or
+        (not soundData.unitGUID and soundData.speakerKind == nil) then
         return
     end
     local name, id = GiverLookupKey("QuestFileLookup", soundData.unitGUID, soundData.speakerID, soundData.speakerKind)
     if not name then
         return
     end
-    for _, module in self:GetModules() do
-        local file
+    local function FromModule(module)
         if module.NativeAudio then
             local kind = name == "QuestFileLookupByNPCID" and "creature" or "gameobject"
-            file = Native.QuestVariant(module, soundData.fileName, kind, id)
-        else
-            local byGiver = module[name] and module[name][soundData.fileName]
-            file = byGiver and byGiver[id]
+            return Native.QuestVariant(module, soundData.fileName, kind, id)
         end
+        local byGiver = module[name] and module[name][soundData.fileName]
+        return byGiver and byGiver[id]
+    end
+    if onlyModule then return FromModule(onlyModule) end
+    for _, module in self:GetModules() do
+        local file = FromModule(module)
         if file then return file end
     end
 end
@@ -1177,27 +1188,26 @@ end
 ---@param soundData SoundData
 ---@param line string The line's own file
 ---@return string|nil
-function DataModules:GetFileForSex(soundData, line)
+function DataModules:GetFileForSex(soundData, line, onlyModule)
     local id, sex = CreatureSex(soundData)
-    if not id or not sex then
-        return
-    end
+    if not id or (sex ~= 2 and sex ~= 3) then return end
     local quest = Enums.SoundEvent:IsQuestEvent(soundData.event)
-    for _, module in self:GetModules() do
-        local file
+    local function FromModule(module)
         if module.NativeAudio then
-            if quest then file = Native.QuestVariant(module, line, "creature", id, sex)
-            else file = Native.GossipVariant(module, line, id, sex) end
+            if quest then return Native.QuestVariant(module, line, "creature", id, sex) end
+            return Native.GossipVariant(module, line, id, sex)
         elseif quest then
             local byGiver = module.QuestFileLookupByNPCSex and module.QuestFileLookupByNPCSex[line]
-            file = byGiver and byGiver[id] and byGiver[id][sex]
+            return byGiver and byGiver[id] and byGiver[id][sex]
         else
             local bySex = module.GossipFileLookupByNPCSex and module.GossipFileLookupByNPCSex[id]
-            file = bySex and bySex[sex] and bySex[sex][line]
+            return bySex and bySex[sex] and bySex[sex][line]
         end
-        if file then
-            return file
-        end
+    end
+    if onlyModule then return FromModule(onlyModule) end
+    for _, module in self:GetModules() do
+        local file = FromModule(module)
+        if file then return file end
     end
 end
 
@@ -1271,9 +1281,39 @@ function DataModules:PrepareSound(soundData)
     -- then the line's, in each language before the next, so a voice no pack in the player's
     -- language has yet plays the line in that language rather than the voice in another.
     local line = soundData.fileName
-    local own = self:GetFileForSex(soundData, line) or self:GetQuestFileForGiver(soundData)
-    soundData.fileName = own or line
-    if self:ResolveSoundFile(soundData, own and line or GreetingOfVoice(line)) then
+    -- Casting belongs to the audio language. Keep every eligible stem in
+    -- specificity order, so a missing sex-specific take can fall back to
+    -- the giver's own take before the generic line.
+    local function Candidates(language)
+        local names, seen = {}, {}
+        local function Add(name)
+            if type(name) == "string" and name ~= "" and not seen[name] then
+                seen[name] = true
+                table.insert(names, name)
+            end
+        end
+        for _, module in self:GetModules() do
+            if module.METADATA.Language == language then
+                Add(self:GetFileForSex(soundData, line, module))
+            end
+        end
+        for _, module in self:GetModules() do
+            if module.METADATA.Language == language then
+                Add(self:GetQuestFileForGiver(soundData, module))
+            end
+        end
+        for _, module in self:GetModules() do
+            if module.METADATA.Language == language and module.NativeAudio then
+                local record = stage and Stage(module, line) or
+                    (not stage and module.NativeAudio.gossip[line])
+                Add(record and record.default)
+            end
+        end
+        Add(line)
+        Add(GreetingOfVoice(line))
+        return names
+    end
+    if self:ResolveSoundFile(soundData, nil, Candidates) then
         return true
     end
     soundData.fileName = line
@@ -1292,7 +1332,7 @@ end
 ---@param soundData SoundData
 ---@param instead string|nil
 ---@return boolean found
-function DataModules:ResolveSoundFile(soundData, instead)
+function DataModules:ResolveSoundFile(soundData, instead, candidatesForLanguage)
     -- Language before priority. A pack that holds the line in the language the player
     -- asked for answers it even if a higher-priority pack holds the same line in another
     -- language; only when no pack in the selected language has it does the fallback
@@ -1309,15 +1349,20 @@ function DataModules:ResolveSoundFile(soundData, instead)
     -- a sibling's name beats the fallback language under the line's own.
     local languages = Language:ResolutionOrder()
 
-    local candidates = {}
-    for _, name in ipairs({ soundData.fileName, instead }) do
-        table.insert(candidates, name)
-        local aliases = GossipAliases and GossipAliases[name]
-        if aliases then
-            for _, alias in ipairs(aliases) do
-                table.insert(candidates, alias)
+    local function ExpandCandidates(names)
+        local candidates, seen = {}, {}
+        local function Add(name)
+            if not seen[name] then
+                seen[name] = true
+                table.insert(candidates, name)
             end
         end
+        for _, name in ipairs(names) do
+            Add(name)
+            local aliases = GossipAliases and GossipAliases[name]
+            for _, alias in ipairs(aliases or {}) do Add(alias) end
+        end
+        return candidates
     end
     -- Keep playable alternatives in the same language/alias/pack order. Metadata
     -- only tells us where a file *should* be; ClassicAPI is the first authority
@@ -1325,7 +1370,8 @@ function DataModules:ResolveSoundFile(soundData, instead)
     -- indexed recording without losing the player's requested line.
     local selected, alternatives, seen = nil, {}, {}
     for _, language in ipairs(languages) do
-        for _, wantedFileName in ipairs(candidates) do
+        local names = candidatesForLanguage and candidatesForLanguage(language) or { soundData.fileName, instead }
+        for _, wantedFileName in ipairs(ExpandCandidates(names)) do
             local playerGenderedFileName = DataModules:AddPlayerGenderToFilename(wantedFileName)
             for _, module in self:GetModules() do
                 local data = module.SoundLengthLookupByFileName
