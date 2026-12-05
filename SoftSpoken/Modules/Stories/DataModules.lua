@@ -1308,6 +1308,7 @@ function DataModules:SelectQuestSpeaker(questID, event, participants)
     local stage = Stages:ForEvent(event)
     local ref = stage and Stages:Reference(questID, stage.key)
     if not ref or table.getn(participants) == 0 then return nil end
+    if table.getn(participants) == 1 then return participants[1] end
     local line = ref.audioKey
     local eligible = {}
     for index, participant in ipairs(participants) do
