@@ -368,7 +368,7 @@ sound({event=3,questID=249}, 8, 313,
     "Morganth ends at Theocritus")
 sound({event=1,questID=3111}, 8, 658, "Turtle mage accept speaker")
 sound({event=3,questID=3111}, 8, 60516, "Turtle mage hand-in speaker")
-sound({event=3,questID=236,portraitGUID="creature:2142"}, 8, 2142,
+sound({event=3,questID=236,speakerKind=8,speakerID=2142}, 8, 2142,
     "real dialogue GUID overrides indexed quest speaker")
 sound({event=1,questID=106,unitIsObjectOrItem=true}, 11, 6060, "corpus object starter")
 sound({event=1,questID=107,unitIsObjectOrItem=true}, 3, 7070, "corpus item starter")
@@ -377,7 +377,7 @@ sound({event=1,questID=105,unitGUID="creature:5055"}, 8, 5055,
 playerFaction = "Horde"
 sound({event=1,questID=60030}, 8, 51293, "Horde fashion starter")
 sound({event=3,questID=60036}, 8, 51293, "Horde fashion hand-in")
-sound({event=3,questID=60036,portraitGUID="creature:9998"}, 8, 9998,
+sound({event=3,questID=60036,speakerKind=8,speakerID=9998}, 8, 9998,
     "live portrait speaker outranks faction metadata")
 playerFaction = "Alliance"
 sound({event=1,questID=60030}, 8, 51292, "Alliance fashion starter")
@@ -385,7 +385,7 @@ sound({event=2,questID=102,unitIsObjectOrItem=true},11,3030,"object completion")
 sound({event=3,questID=101,unitGUID="creature:888"},8,888,"real GUID overrides corpus")
 sound({event=1,questID=101,unitGUID="creature:1010"},8,1010,"synthetic giver identity")
 sound({event=3,questID=101,unitGUID="creature:1010",portraitGUID="creature:888"},
-    8,888,"live dialog snapshot overrides synthetic GUID")
+    8,1010,"obsolete portrait field is ignored")
 sound({event=3,questID=101,unitGUID="creature:1010",portraitGUID="invalid"},
     8,1010,"bad snapshot falls back to synthetic GUID")
 -- A new live clip carries the same resolved identity for both consumers.
@@ -407,7 +407,7 @@ sound({event=1,questID=999,name="No unit"},nil,nil,"quest ID is not an NPC")
 
 -- Matching a name against an incidental target is not speaker identification.
 currentName, currentGUID = "Live NPC", "creature:9090"
-sound({event=5,name="Live NPC"},8,9090,"interacting npc")
+sound({event=5,name="Live NPC"},nil,nil,"no late name-based speaker inference")
 sound({event=5,name="Someone else"},nil,nil,"no name-only target guessing")
 currentName, currentGUID = nil, nil
 sound({event=5,name="Live NPC"},nil,nil,"missing npc")
