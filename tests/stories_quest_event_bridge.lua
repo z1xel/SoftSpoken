@@ -28,6 +28,10 @@ end}
 _G.StaticPopupDialogs, _G.OKAY = {}, "OK"
 _G.format = string.format -- WoW exposes these global aliases; stock Lua 5.1 does not.
 _G.getn = table.getn
+_G.C_Timer = {After=function(delay,fn) table.insert(scheduled,{fn,delay}) end}
+_G.C_GossipInfo = {GetOptions=function() return {} end,SelectOption=function() end,
+    SelectOptionByIndex=function() end}
+_G.hooksecurefunc = function() end
 
 local function frame()
     local f = { registered = {}, scripts = {} }
