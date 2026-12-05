@@ -123,31 +123,28 @@ VoiceOver={
         IsCreature=function(self,kind) return kind==self.Creature end,
     }},
     SpeakerResolver={
-        MultipleSpeakers=function(self,id,stage)
-            if stage=="accept" then
-                if id==8151 then return {3038,3352,3406,4205,5116,5516} end
-                if id==8233 then return {3328,4215,4583,5166,13283} end
-                if id==5524 then return {10856,10857} end
-            else
-                if id==2954 then return {7918,{kind="GameObject",id=142343}} end
-                if id==5524 then return {10856,10857} end
-            end
-        end,
-        ForQuest=function(self,id,stage)
+        ResolveQuest=function(self,request)
+            local id=request.questID
+            local stage=({[1]="accept",[2]="progress",[3]="complete"})[request.event]
             local speaker=speakers[id] and speakers[id][stage]
-            return speaker and "Creature",speaker
-        end,
-        Name=function(self,kind,id,title)
-            if kind=="GameObject" and id==142343 then return "Uldum Pedestal" end
-            return id and ("NPC "..id) or title
+            local kind=speaker and "Creature"
+            if id==8151 and stage=="accept" then speaker,kind=5516,"Creature" end
+            if id==8233 and stage=="accept" then speaker,kind=13283,"Creature" end
+            if id==5524 then speaker,kind=10857,"Creature" end
+            if id==2954 and stage~="accept" then speaker,kind=142343,"GameObject" end
+            request.speakerID,request.speakerKind=speaker,kind
+            request.speakerResolved=true
+            request.name=speaker and (kind=="GameObject" and "Uldum Pedestal" or "NPC "..speaker) or request.title
+            local voiced=VoiceOver.DataModules:PrepareSound(request)
+            return request,voiced
         end,
     },
     DataModules={PrepareSound=function(self,sound)
         self.requestsByEvent=self.requestsByEvent or {}
         self.requestsByEvent[sound.event]=sound
-        return nil
+        return sound.questID==8151 and sound.event==1
     end},
-    StoriesNarrator={Queued=function() return {} end},
+    StoriesNarrator={Queued=function() return {} end,PlayNow=function(_,clip) VoiceOver.played=clip end},
 }
 SpokenQuestsText={
     [101]={accept="Accept A",progress="Progress A",complete="Finish A"},
@@ -387,60 +384,41 @@ details:Show(101)
 eq(face("accept").icon.texture,"crest.tga","missing native renderer fallback")
 eq(requests[1001],beforeRequests,"missing native renderer does not query")
 
--- Ambiguous stages must show a neutral question mark without requesting
--- any NPC portrait, while the same quest's known ender remains identifiable.
+-- A representative is selected once for the page. Restore the native renderer
+-- after the missing-renderer test above.
+SetPortraitTextureFromCreatureDisplayID=function(texture,displayID)
+    nativePaints[#nativePaints+1]={texture=texture,displayID=displayID}
+    texture:SetTexture("portrait:"..displayID)
+end
+known[5516]=901
 details:Show(8151)
-eq(details.parts.accept.speaker.text,"Multiple speakers possible",
-    "hunter quest's starter label is ambiguous")
-eq(details.parts.accept.speaker.textColor[1],.43,
-    "ambiguous label is visually subdued")
-eq(face("accept").icon.texture,[[Interface\Icons\INV_Misc_QuestionMark]],
-    "native WoW question-mark icon replaces Hunter starter portrait")
-eq(face("accept").binding,nil,"multi-giver portrait has no NPC binding")
-eq(face("accept").pendingCreatureID,nil,"multi-giver portrait never queues a portrait")
-assert(string.find(face("accept").affiliationLabel,"NPC 3038 (3038)",1,true),
-    "tooltip lists a valid Hunter trainer")
-assert(string.find(face("accept").affiliationLabel,"NPC 5516 (5516)",1,true),
-    "tooltip includes the last Hunter trainer")
-eq(VoiceOver.DataModules.requestsByEvent[1].name,"Quest 8151",
-    "playback request uses quest title, not the placeholder speaker name")
-eq(VoiceOver.DataModules.requestsByEvent[1].unitGUID,nil,
-    "Compendium does not supply an arbitrary multi-giver GUID")
-eq(details.parts.complete.speaker.text,"NPC 8405",
-    "the Hunter's Charm keeps its unique completion speaker")
-assert(face("complete").icon.texture~=[[Interface\Icons\INV_Misc_QuestionMark]],
-    "unique ender portrait is not ambiguous")
+local chosen=details.parts.accept.request
+eq(chosen.speakerID,5516,"chosen trainer")
+eq(chosen.unitGUID,nil,"offline context has no synthetic GUID")
+eq(chosen.npcSex,nil,"offline sex is not inferred")
+eq(details.parts.accept.speaker.text,"NPC 5516","label uses selected trainer")
+eq(face("accept").binding.creatureID,5516,"portrait uses selected trainer")
+eq(face("accept").icon.texture,"portrait:901","portrait uses selected template")
+details.parts.accept.button.scripts.OnClick(details.parts.accept.button)
+eq(VoiceOver.played.speakerID,5516,"playback uses same trainer")
+assert(VoiceOver.played~=chosen,"playback mutates a copy, not the page selection")
+details:RebindPortraits()
+eq(details.parts.accept.request,chosen,"rebind retains selection")
+eq(face("accept").binding.creatureID,5516,"rebind uses same trainer")
+eq(details.parts.complete.speaker.text,"NPC 8405","unique ender remains explicit")
 details:Show(8233)
-eq(face("accept").icon.texture,[[Interface\Icons\INV_Misc_QuestionMark]],
-    "native WoW question-mark icon replaces Rogue starter portrait")
-assert(string.find(face("accept").affiliationLabel,"NPC 13283 (13283)",1,true),
-    "tooltip lists all five Rogue candidates")
-eq(details.parts.complete.speaker.text,"NPC 6768",
-    "A Simple Request keeps its unique ender")
--- A mixed NPC/gameobject hand-in names the object rather than assigning
--- it an arbitrary creature identity, and preserves the unknown face icon.
+eq(details.parts.accept.request.speakerID,13283,"rogue representative")
+eq(details.parts.complete.speaker.text,"NPC 6768","rogue ender")
 details:Show(2954)
-eq(details.parts.complete.speaker.text,"Multiple speakers possible",
-    "Stone Watcher completion is ambiguous")
-eq(face("complete").icon.texture,[[Interface\Icons\INV_Misc_QuestionMark]],
-    "mixed ender uses native Blizzard icon")
-assert(string.find(face("complete").affiliationLabel,"NPC 7918 (7918)",1,true),
-    "mixed tooltip retains the creature candidate")
-assert(string.find(face("complete").affiliationLabel,"Uldum Pedestal (142343)",1,true),
-    "mixed tooltip resolves the game object candidate")
-eq(face("complete").binding,nil,"mixed hand-in does not bind a random NPC portrait")
-eq(VoiceOver.DataModules.requestsByEvent[3].unitGUID,nil,
-    "Compendium does not invent a GUID to play ender audio")
+eq(details.parts.complete.request.speakerID,142343,"selected object participant")
+eq(details.parts.complete.request.speakerKind,"GameObject","object kind retained")
+eq(details.parts.complete.speaker.text,"Uldum Pedestal","object label")
+eq(face("complete").binding,nil,"object does not request creature data")
 details:Show(5524)
-eq(face("accept").icon.texture,[[Interface\Icons\INV_Misc_QuestionMark]],
-    "two valid quartermaster starters")
-eq(face("complete").icon.texture,[[Interface\Icons\INV_Misc_QuestionMark]],
-    "two valid quartermaster enders")
+eq(details.parts.accept.request.speakerID,10857,"quartermaster starter")
+eq(details.parts.complete.request.speakerID,10857,"quartermaster ender")
 details:Show(101)
-eq(face("accept").icon.texture,"crest.tga",
-    "reusing the holder clears the question-mark portrait")
-eq(details.parts.accept.speaker.textColor[1],0,
-    "ordinary speaker label resets to black")
+eq(details.parts.accept.speaker.textColor[1],0,"speaker label stays black")
 
 -- The quarter-second ticker remains solely for audio buttons.
 local source=assert(io.open("SoftSpoken/Modules/Stories/Compendium/QuestPage.lua","r")):read("*a")
