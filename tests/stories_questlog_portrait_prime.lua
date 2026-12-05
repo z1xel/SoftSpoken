@@ -25,7 +25,13 @@ Spoken={
 VoiceOver=setmetatable({
     AddonFolder="SoftSpoken",
     format=string.format,
-    Enums={GUID={Creature=8,GameObject=11,IsCreature=function(self,k) return k==8 end}},
+    Enums={SoundEvent={QuestAccept=1},GUID={Creature=8,GameObject=11,IsCreature=function(self,k) return k==8 end}},
+    SpeakerResolver={ResolveQuest=function(_,request)
+        request.speakerKind=typeByQuest[request.questID]
+        request.speakerID=idByQuest[request.questID]
+        request.speakerResolved=true
+        return request,true
+    end},
     DataModules={GetQuestLogQuestGiverTypeAndID=function(self,quest)
         return typeByQuest[quest],idByQuest[quest]
     end},
