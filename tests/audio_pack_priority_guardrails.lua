@@ -346,11 +346,14 @@ for _, case in ipairs({
     expect(queued.unitGUID, questGUID)
     expect(queued.name, "Lieutenant")
     expect(queued.speakerID, 4947)
+    expect(queued.speakerKind, Enums.GUID.Creature)
+    assert(queued.portraitGUID == nil, "live quest carries a redundant portrait GUID")
     expect(queued.npcSex, 3)
     local probe, event = stories:GetVisibleLine(case.event)
     expect(probe.questID, case.id)
     expect(probe.unitGUID, questGUID)
     expect(probe.speakerID, 4947)
+    expect(probe.speakerKind, queued.speakerKind)
     expect(event, case.event)
 end
 expect(legacyCalls, 0)
@@ -385,6 +388,8 @@ stories:GOSSIP_SHOW("GOSSIP_SHOW", true)
 expect(queued.unitGUID, npcGUID)
 expect(queued.text, "Hello there.")
 expect(queued.speakerID, 4947)
+expect(queued.speakerKind, Enums.GUID.Creature)
+assert(queued.portraitGUID == nil, "live gossip carries a redundant portrait GUID")
 -- Deferred audio retains the template and sex captured before closing.
 dialog = {questID=1220,panelType=1,title="Native quest",text="Details",questGiverGUID=questGUID}
 stories.db.profile.Audio.ReadAfterClose = true
@@ -394,11 +399,29 @@ stories:QUEST_FINISHED()
 expect(queued.unitGUID, questGUID)
 expect(queued.speakerID, 4947)
 expect(queued.npcSex, 3)
+expect(queued.speakerKind, Enums.GUID.Creature)
+dofile("SoftSpoken/Modules/Stories/SpeakerResolver.lua")
+local capturedKind, capturedID = VoiceOver.SpeakerResolver:ForSound(queued)
+expect(capturedKind, queued.speakerKind)
+expect(capturedID, queued.speakerID)
 stories.db.profile.Audio.ReadAfterClose = false
 modules.PrepareSound = originalPrepareSound
 VoiceOver.Language.ResolutionOrder = function() return {"enUS","deDE"} end
 assert(modules:PrepareSound(queued))
 assert(queued.fileName == "m-1220-accept-female", "captured template/sex did not select its recording")
+-- Neither consumer may resolve a missing captured template from a stale GUID.
+local unresolved = {event=soundEvent.QuestAccept,questID=1220,unitGUID=questGUID,
+    speakerKind=Enums.GUID.Creature,npcSex=3}
+local kind, id = VoiceOver.SpeakerResolver:ForSound(unresolved)
+expect(kind, Enums.GUID.Creature)
+assert(id == nil)
+assert(modules:GetFileForSex(unresolved, "1220-accept") == nil)
+-- The sex may have been unavailable when captured; do not acquire a later one.
+local unknownSex = {event=soundEvent.QuestAccept,questID=1220,unitGUID=questGUID,
+    speakerKind=Enums.GUID.Creature,speakerID=4947}
+liveSex = 3
+assert(modules:GetFileForSex(unknownSex, "1220-accept") == nil)
+liveSex = nil
 -- A known ID wins, but a legacy name-only entry remains available if the ID
 -- has no match. This fixture has a distinct alias absent from the ID map.
 assert(modules:GetNPCGossipTextHash({unitGUID=npcGUID,speakerID=9999,name="Alias",text="Hello there."})==stem)
