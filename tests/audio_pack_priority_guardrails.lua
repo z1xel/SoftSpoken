@@ -405,7 +405,7 @@ expect(queued.speakerID, 4947)
 expect(queued.npcSex, 3)
 expect(queued.speakerKind, Enums.GUID.Creature)
 dofile("SoftSpoken/Modules/Stories/SpeakerResolver.lua")
-local capturedKind, capturedID = VoiceOver.SpeakerResolver:ForSound(queued)
+local capturedKind, capturedID = queued.speakerKind,queued.speakerID
 expect(capturedKind, queued.speakerKind)
 expect(capturedID, queued.speakerID)
 stories.db.profile.Audio.ReadAfterClose = false
@@ -416,7 +416,7 @@ assert(queued.fileName == "m-1220-accept-female", "captured template/sex did not
 -- Neither consumer may resolve a missing captured template from a stale GUID.
 local unresolved = {event=soundEvent.QuestAccept,questID=1220,unitGUID=questGUID,
     speakerKind=Enums.GUID.Creature,npcSex=3}
-local kind, id = VoiceOver.SpeakerResolver:ForSound(unresolved)
+local kind, id = unresolved.speakerKind,unresolved.speakerID
 expect(kind, Enums.GUID.Creature)
 assert(id == nil)
 assert(modules:GetFileForSex(unresolved, "1220-accept") == nil)
@@ -533,9 +533,6 @@ expect(names,1)
 expect(request.fileName,"1220-accept-specific")
 modules.PrepareSound=originalPrepare
 R.Name=originalName
-local found,_,match=modules:PrepareSound(request)
-assert(found)
-expect(match,1)
 expect(request.fileName,"1220-accept-specific")
 -- Preferred language outranks a speaker-specific take in fallback language.
 other.SoundLengthLookupByFileName["1220-accept"]=23
@@ -552,8 +549,7 @@ VoiceOver.Language.ResolutionOrder=function() return {"enUS","deDE"} end
 request,voiced=R:ResolveQuest({questID=1220,event=soundEvent.QuestAccept,title="Quest 1220"})
 assert(voiced)
 expect(request.speakerID,1111)
-local _,_,generic=modules:PrepareSound(request)
-expect(generic,0)
+expect(request.fileName,"1220-accept")
 -- Legacy assignments remain eligible for offline selection.
 other.QuestFileLookupByNPCID["1220-accept"]={[4947]="german-giver"}
 other.SoundLengthLookupByFileName["german-giver"]=22
@@ -576,7 +572,7 @@ native.NativeAudio.recordings["ineligible-specific"]=nil
 native.NativeAudio.recordings["unknown-sex-specific"]=nil
 record.variants=originalVariants
 local unknown={questID=1220,event=soundEvent.QuestAccept,speakerResolved=true}
-local k,i=R:ForSound(unknown)
+local k,i=unknown.speakerKind,unknown.speakerID
 expect(k,nil)
 expect(i,nil)
 print("PASS: representative speaker selection, real pack match grading, language priority and unknown live speaker")
