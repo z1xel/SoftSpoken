@@ -1109,7 +1109,7 @@ function DataModules:GetObjectName(type, id, locale)
     -- language does not translate.
     locale=Entities:NormalizeLocale(locale or Entities:ClientLocale())
     local localized = GiverNames and GiverNames[kind] and GiverNames[kind][id]
-    if localized and locale==Entities:ClientLocale() then
+    if localized and localized ~= "" and locale==Entities:ClientLocale() then
         return localized,locale
     end
     local english
@@ -1403,7 +1403,11 @@ function DataModules:PrepareQuest(request, mode)
     local spec = Stages:ForEvent(request.event)
     local stage = spec and spec.key
     local id = PositiveID(request.questID)
-    local faction = UnitFactionGroup and UnitFactionGroup("player")
+    local faction
+    if UnitFactionGroup then
+        local ok, value = pcall(UnitFactionGroup, "player")
+        if ok then faction = value end
+    end
     local candidates = id and stage and Entities:GetSpeakerCandidates(id, stage, faction) or {}
     local participant = self:SelectQuestSpeaker(id, request.event, candidates)
     local kind, speaker
