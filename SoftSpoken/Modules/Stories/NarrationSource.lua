@@ -310,7 +310,7 @@ function StoriesNarrator:PlayNow(soundData, prepared)
         return false
     end
     if prepared then
-        if not soundData.filePath or (Debug.IsMockingMissingVoice and Debug:IsMockingMissingVoice()
+        if not soundData.filePath or (Debug and Debug.IsMockingMissingVoice and Debug:IsMockingMissingVoice()
             and Enums.SoundEvent:IsQuestEvent(soundData.event)) then return false end
     else
         local found, why = DataModules:PrepareSound(soundData)
