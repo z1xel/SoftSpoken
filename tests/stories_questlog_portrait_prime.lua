@@ -4,6 +4,7 @@ local function equal(a,b,label)
     assert(a==b,(label or "value")..": expected "..tostring(b)..", got "..tostring(a))
 end
 local requests,legacyPrimes={},{}
+local preparations,played=0,nil
 local typeByQuest={
     [101]=8, [102]=11, [104]=8, [105]=8,
 }
@@ -27,11 +28,26 @@ VoiceOver=setmetatable({
     format=string.format,
     Enums={SoundEvent={QuestAccept=1},GUID={Creature=8,GameObject=11,IsCreature=function(self,k) return k==8 end}},
     SpeakerResolver={ResolveQuest=function(_,request)
+        preparations=preparations+1
         request.speakerKind=typeByQuest[request.questID]
         request.speakerID=idByQuest[request.questID]
         request.speakerResolved=true
+        request.fileName="take-"..tostring(request.speakerID)
+        request.filePath=request.fileName..".mp3"
         return request,true
     end},
+    StoriesNarrator={
+        Contains=function(_,clip) return clip==played end,
+        PlayNow=function(_,clip,prepared)
+            equal(prepared,true,"bound button uses prepared request")
+            played=clip
+            return true
+        end,
+        Remove=function(_,clip)
+            if played==clip then played=nil end
+            if clip.stopCallback then clip.stopCallback() end
+        end,
+    },
     DataModules={GetQuestLogQuestGiverTypeAndID=function(self,quest)
         return typeByQuest[quest],idByQuest[quest]
     end},
@@ -40,6 +56,7 @@ dofile("SoftSpoken/Modules/Stories/QuestOverlayUI.lua")
 local overlay=VoiceOver.QuestOverlayUI
 local button={scripts={}}
 function button:SetScript(name,fn) self.scripts[name]=fn end
+function button:SetNormalTexture() end
 local function bind(quest)
     overlay:BindPlayButton(button,quest,"Quest "..quest,"Quest log")
 end
@@ -76,3 +93,24 @@ equal(requests[6],2006,"failed request remains retryable")
 equal(#legacyPrimes,0,"no legacy portrait priming calls")
 equal(button.scripts.OnClick~=nil,true,"quest-log playback handler still binds")
 print("PASS: quest-log portrait priming retries rejected requests, handles metadata and fallback")
+
+-- Prepared playback does not ask the speaker resolver again, but a changed
+-- voice selection invalidates an idle bound request. A queued clip remains
+-- the same object and can still be stopped.
+bind(101)
+local count=preparations
+button.scripts.OnClick(button)
+equal(preparations,count,"click reuses prepared request")
+equal(played.speakerID,2001,"selected speaker")
+equal(played.filePath,"take-2001.mp3","prepared recording")
+local queued=played
+idByQuest[101]=2222
+overlay:InvalidateVoiceSelection()
+equal(played,queued,"invalidation does not mutate a queued clip")
+button.scripts.OnClick(button)
+equal(played,nil,"existing clip still stops")
+button.scripts.OnClick(button)
+equal(preparations,count+1,"stale bound request resolves once on next play")
+equal(played.speakerID,2222,"new speaker after invalidation")
+equal(played.filePath,"take-2222.mp3","new recording after invalidation")
+print("PASS: bound request reuse, voice invalidation and existing queue semantics")
