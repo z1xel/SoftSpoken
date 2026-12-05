@@ -157,7 +157,7 @@ end
 local primed = {}
 
 local function PrimeGiver(questID)
-    if primed[questID] or not (Spoken and Spoken.PrimePortrait) then return end
+    if primed[questID] then return end
     local kind, id = DataModules:GetQuestLogQuestGiverTypeAndID(questID)
     if not kind then return end
     if not Enums.GUID:IsCreature(kind) then
@@ -170,7 +170,6 @@ local function PrimeGiver(questID)
     if rawget(_G, "SoftSpokenClassicPortraits") == false then return end
     local ok, accepted = pcall(Spoken.RequestCreatureAppearance, Spoken, id)
     if ok and accepted then primed[questID] = true end
-    Spoken:PrimePortrait(id)
 end
 
 --- What a play button does when it is clicked, for whichever quest it currently stands for.
