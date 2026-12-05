@@ -111,7 +111,7 @@ local function ReadQuestIdentity(event)
     if dialog then
         local title = type(dialog.title) == "string" and dialog.title or QuestTitle()
         local text = type(dialog.text) == "string" and dialog.text or quest.text()
-        return dialog.questID, title, text, true
+        return dialog.questID, title, text, dialog
     end
     local text = quest.text()
     if StoriesAddon.NoteLegacyQuestEvent then
@@ -134,9 +134,7 @@ function StoriesAddon:DialogQuestID(event)
         Utils:GetNPCName() or "", text, true) or 0
 end
 
--- The 1.12 audio compatibility layer deliberately leaves GetNPCGUID nil.
--- Capture a separate, verified live unit GUID for portraits only, without
--- changing pack lookup, gossip deduplication or the narrator's sound identity.
+-- Preserve the existing portrait path until its separate context migration.
 local function PortraitSpeakerGUID(name)
     if type(name) ~= "string" or name == "" or
        type(UnitName) ~= "function" or type(UnitGUID) ~= "function" then return nil end
@@ -146,16 +144,74 @@ local function PortraitSpeakerGUID(name)
     if okGUID and type(guid) == "string" and guid ~= "" then return guid end
 end
 
--- Read the live quest identity once. Speaker identity remains unchanged until
--- the native GUID integration; the portrait still uses its verified live unit.
-local function ReadQuestFields(event)
-    local id, title, text, native = ReadQuestIdentity(event)
-    if native then
+-- The quest source is server-supplied. Ordinary gossip has no quest-dialog
+-- snapshot and uses only the interaction token, never target or mouseover.
+local function ReadSpeaker(dialog)
+    local guid = dialog and dialog.questGiverGUID or nil
+    if not dialog then guid = Utils:GetNPCGUID() end
+    local name = Utils:GetNPCName()
+    local isObjectOrItem = Utils:IsNPCObjectOrItem()
+    local kind, speakerID, sex
+    if type(guid) == "string" and string.len(guid) == 18 and
+        string.find(guid, "^0[xX]%x+$") and not string.find(guid, "^0[xX]0+$")
+        and Utils.GetGUIDType then
+        kind = Utils:GetGUIDType(guid)
+        if not (Enums.GUID:CanHaveID(kind) or kind == Enums.GUID.Item or kind == Enums.GUID.Player) then
+            kind = nil
+        end
+    end
+    if not kind then return nil, name, isObjectOrItem end
+
+    isObjectOrItem = kind == Enums.GUID.GameObject or kind == Enums.GUID.Item
+    if Enums.GUID:CanHaveID(kind) then
+        -- A live creature can have a different template from its spawn GUID.
+        if Enums.GUID:IsCreature(kind) and C_CreatureInfo and
+            type(C_CreatureInfo.GetCreatureID) == "function" then
+            local ok, id = pcall(C_CreatureInfo.GetCreatureID, guid)
+            if ok and type(id) == "number" and id > 0 then speakerID = id end
+        end
+        if not speakerID and Utils.GetIDFromGUID then
+            local ok, id = pcall(Utils.GetIDFromGUID, Utils, guid)
+            if ok and type(id) == "number" and id > 0 then speakerID = id end
+        end
+    end
+
+    -- Never label a quest source with the name of a different live unit.
+    if dialog and Utils:GetNPCGUID() ~= guid then
+        local originalName = name
+        name = nil
+        if type(UnitName) == "function" then
+            local ok, value = pcall(UnitName, guid)
+            if ok and type(value) == "string" and value ~= "" then name = value end
+        end
+        if not name and speakerID then name = DataModules:GetObjectName(kind, speakerID) end
+        if not name and isObjectOrItem and not Utils:GetNPCGUID() then name = originalName end
+    end
+    if Enums.GUID:IsCreature(kind) then
+        sex = Utils:GetSexForGUID(guid)
+        if sex ~= 2 and sex ~= 3 then sex = nil end
+    end
+    return guid, name, isObjectOrItem, speakerID, sex
+end
+
+local function ReadQuestFields(event, quiet)
+    local id, title, text, dialog = ReadQuestIdentity(event)
+    local guid, name, isObjectOrItem, speakerID, sex = ReadSpeaker(dialog)
+    if dialog and not quiet then
         Debug:Record("quest-id-native", format("Resolved %s to quest ID %d", event, id))
     end
-    local speakerName = Utils:GetNPCName()
-    return id, title, text, Utils:GetNPCGUID(),
-        speakerName, Utils:IsNPCObjectOrItem(), PortraitSpeakerGUID(speakerName)
+    return id, title, text, guid, name, isObjectOrItem, PortraitSpeakerGUID(name),
+        speakerID, sex, dialog and guid ~= nil
+end
+
+local function ReadSpeechFields(event)
+    local dialog = event == "QUEST_GREETING" and NativeQuestDialog(event) or nil
+    local guid, name, object, speakerID, sex = ReadSpeaker(dialog)
+    local text
+    if dialog and type(dialog.text) == "string" then text = dialog.text
+    elseif event == "QUEST_GREETING" then text = NotSecret(GetGreetingText())
+    else text = NotSecret(GetGossipText()) end
+    return guid, name, text, object, speakerID, sex
 end
 
 local function GetVisibleQuestEvent()
@@ -299,22 +355,24 @@ function StoriesAddon:GetVisibleLine(event)
     local speech = event and SPEECH_EVENTS[event]
     local probe
     if quest then
-        local questID = self:DialogQuestID(event)
-        if questID == 0 then
-            return nil
-        end
-        probe = { event = quest.sound, questID = questID }
+        local id, title, text, guid, name, object, _, speakerID, sex = ReadQuestFields(event, true)
+        local questID = ResolveQuestID(quest.questStage, id, title, name or "", text, true)
+        if not questID then return nil end
+        probe = { event = quest.sound, questID = questID, unitGUID = guid,
+            name = name, unitIsObjectOrItem = object, speakerID = speakerID, npcSex = sex }
     elseif speech then
-        local guid, name = Utils:GetNPCGUID(), Utils:GetNPCName()
+        local guid, name, text, object, speakerID, sex = ReadSpeechFields(event)
         if not guid and not name then
             return nil
         end
         probe = {
             event = speech.sound,
             name = name,
-            text = speech.text() or "",
+            text = text or "",
             unitGUID = guid,
-            unitIsObjectOrItem = Utils:IsNPCObjectOrItem(),
+            unitIsObjectOrItem = object,
+            speakerID = speakerID,
+            npcSex = sex,
         }
     else
         return nil
@@ -1001,7 +1059,7 @@ local function QueueRead(soundData, manual)
 end
 
 function StoriesAddon:QUEST_DETAIL(_, manual)
-    local questID, questTitle, questText, guid, targetName, isObjectOrItem, portraitGUID = ReadQuestFields("QUEST_DETAIL")
+    local questID, questTitle, questText, guid, targetName, isObjectOrItem, portraitGUID, speakerID, sex, nativeSource = ReadQuestFields("QUEST_DETAIL")
 
     Debug:Record("quest-detail", format("QUEST_DETAIL: raw ID %s, title %q, NPC %q",
         tostring(questID or "nil"), questTitle or "", targetName or ""))
@@ -1015,12 +1073,14 @@ function StoriesAddon:QUEST_DETAIL(_, manual)
     local type = guid and Utils:GetGUIDType(guid)
     if type == Enums.GUID.Item then
         -- Allow quests started from items to have VO, book icon will be displayed for them
-    elseif not type or not Enums.GUID:CanHaveID(type) then
-        -- If the quest is started by something that we cannot extract the ID of (e.g. Player, when sharing a quest) - try to fallback to a questgiver from a module's database
+    elseif not nativeSource and (not type or not Enums.GUID:CanHaveID(type)) then
+        -- Legacy or offline source only. Do not replace a real sharing player's
+        -- identity with a guessed NPC; the default quest recording still works.
         local id
         type, id = DataModules:GetQuestLogQuestGiverTypeAndID(questID)
         guid = id and Enums.GUID:CanHaveID(type) and Utils:MakeGUID(type, id) or guid
         targetName = id and DataModules:GetObjectName(type, id) or targetName or "Unknown Name"
+        speakerID, sex = nil, nil
     end
 
     -- print("QUEST_DETAIL", questID, questTitle);
@@ -1034,13 +1094,15 @@ function StoriesAddon:QUEST_DETAIL(_, manual)
         unitGUID = guid,
         portraitGUID = portraitGUID,
         unitIsObjectOrItem = isObjectOrItem,
+        speakerID = speakerID,
+        npcSex = sex,
         addedCallback = QuestSoundDataAdded,
     }
     QueueRead(soundData, manual)
 end
 
 function StoriesAddon:QUEST_PROGRESS(_, manual)
-    local questID, questTitle, questText, guid, targetName, isObjectOrItem, portraitGUID = ReadQuestFields("QUEST_PROGRESS")
+    local questID, questTitle, questText, guid, targetName, isObjectOrItem, portraitGUID, speakerID, sex, nativeSource = ReadQuestFields("QUEST_PROGRESS")
 
     Debug:Record("quest-progress", format("QUEST_PROGRESS: raw ID %s, title %q, NPC %q",
         tostring(questID or "nil"), questTitle or "", targetName or ""))
@@ -1061,13 +1123,15 @@ function StoriesAddon:QUEST_PROGRESS(_, manual)
         unitGUID = guid,
         portraitGUID = portraitGUID,
         unitIsObjectOrItem = isObjectOrItem,
+        speakerID = speakerID,
+        npcSex = sex,
         addedCallback = QuestSoundDataAdded,
     }
     QueueRead(soundData, manual)
 end
 
 function StoriesAddon:QUEST_COMPLETE(_, manual)
-    local questID, questTitle, questText, guid, targetName, isObjectOrItem, portraitGUID = ReadQuestFields("QUEST_COMPLETE")
+    local questID, questTitle, questText, guid, targetName, isObjectOrItem, portraitGUID, speakerID, sex, nativeSource = ReadQuestFields("QUEST_COMPLETE")
 
     Debug:Record("quest-complete", format("QUEST_COMPLETE: raw ID %s, title %q, NPC %q",
         tostring(questID or "nil"), questTitle or "", targetName or ""))
@@ -1089,6 +1153,8 @@ function StoriesAddon:QUEST_COMPLETE(_, manual)
         unitGUID = guid,
         portraitGUID = portraitGUID,
         unitIsObjectOrItem = isObjectOrItem,
+        speakerID = speakerID,
+        npcSex = sex,
         addedCallback = QuestSoundDataAdded,
     }
     QueueRead(soundData, manual)
@@ -1152,9 +1218,7 @@ function StoriesAddon:BeginGreetingWait(event)
 end
 
 function StoriesAddon:QUEST_GREETING(event, manual)
-    local guid = Utils:GetNPCGUID()
-    local targetName = Utils:GetNPCName()
-    local greetingText = NotSecret(GetGreetingText())
+    local guid, targetName, greetingText, object, speakerID, sex = ReadSpeechFields("QUEST_GREETING")
 
     -- Can happen if the player interacted with an NPC while having main menu or options opened
     if not guid and not targetName then
@@ -1177,7 +1241,9 @@ function StoriesAddon:QUEST_GREETING(event, manual)
         text = greetingText,
         unitGUID = guid,
         portraitGUID = PortraitSpeakerGUID(targetName),
-        unitIsObjectOrItem = Utils:IsNPCObjectOrItem(),
+        unitIsObjectOrItem = object,
+        speakerID = speakerID,
+        npcSex = sex,
         addedCallback = GossipSoundDataAdded,
         startCallback = function()
             self.character.hasSeenGossipForNPC[npcKey] = true
@@ -1213,9 +1279,7 @@ function NoteGossipPage()
 end
 
 function StoriesAddon:GOSSIP_SHOW(event, manual)
-    local guid = Utils:GetNPCGUID()
-    local targetName = Utils:GetNPCName()
-    local gossipText = NotSecret(GetGossipText())
+    local guid, targetName, gossipText, object, speakerID, sex = ReadSpeechFields("GOSSIP_SHOW")
 
     -- Can happen if the player interacted with an NPC while having main menu or options opened
     if not guid and not targetName then
@@ -1239,7 +1303,9 @@ function StoriesAddon:GOSSIP_SHOW(event, manual)
         text = gossipText,
         unitGUID = guid,
         portraitGUID = PortraitSpeakerGUID(targetName),
-        unitIsObjectOrItem = Utils:IsNPCObjectOrItem(),
+        unitIsObjectOrItem = object,
+        speakerID = speakerID,
+        npcSex = sex,
         addedCallback = GossipSoundDataAdded,
         startCallback = function()
             self.character.hasSeenGossipForNPC[npcKey] = true
