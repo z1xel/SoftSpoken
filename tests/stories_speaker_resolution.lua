@@ -131,7 +131,7 @@ dofile("SoftSpoken/Modules/Stories/SpeakerResolver.lua")
 local R = VoiceOver.SpeakerResolver
 local E = SSCQuestEntities
 local function quest(id, stage, kind, speaker)
-    local request = R:ResolveQuest({questID=id,event=E.Stages:Event(stage)},true)
+    local request = R:ResolveQuest({questID=id,event=E.Stages:Event(stage)},"identity")
     local gotKind, gotSpeaker = request.speakerKind,request.speakerID
     equal(gotKind, kind, "quest " .. id .. " " .. stage .. " kind")
     equal(gotSpeaker, speaker, "quest " .. id .. " " .. stage .. " ID")
