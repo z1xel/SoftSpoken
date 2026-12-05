@@ -22,6 +22,9 @@ local onlyVoiceCache={}
 -- a negative lookup made before deferred Quests data loaded remains stale.
 function QuestsTab:InvalidateVoiceCache()
     onlyVoiceCache={}
+    local overlay=VoiceOver and VoiceOver.QuestOverlayUI
+    if overlay and overlay.InvalidateVoiceSelection then overlay:InvalidateVoiceSelection() end
+    if Preload and Preload.active then Preload:Stop() end
     if Compendium and Compendium.IsOpen and Compendium:IsOpen("quests") then
         Compendium:Refresh()
     end
@@ -84,7 +87,7 @@ local function HasVoice(id)
     for _,stage in ipairs(Entities.Stages:Keys()) do
         local kind=Entities.Stages:Event(stage)
         if kind then
-            local ok,request,voiced=pcall(resolver.ResolveQuest,resolver,{event=kind,questID=id})
+            local ok,request,voiced=pcall(resolver.ResolveQuest,resolver,{event=kind,questID=id},false,true)
             if ok and voiced then result=true;break end
         end
     end
