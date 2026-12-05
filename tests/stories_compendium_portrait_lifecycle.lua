@@ -142,9 +142,11 @@ VoiceOver={
     DataModules={PrepareSound=function(self,sound)
         self.requestsByEvent=self.requestsByEvent or {}
         self.requestsByEvent[sound.event]=sound
-        return sound.questID==8151 and sound.event==1
+        if sound.questID==8151 and sound.event==1 then
+            sound.fileName="trainer-accept";sound.filePath="trainer.mp3";return true
+        end
     end},
-    StoriesNarrator={Queued=function() return {} end,PlayNow=function(_,clip) VoiceOver.played=clip end},
+    StoriesNarrator={Queued=function() return {} end,PlayNow=function(_,clip,prepared) eq(prepared,true,"page uses prepared playback"); VoiceOver.played=clip end},
 }
 SpokenQuestsText={
     [101]={accept="Accept A",progress="Progress A",complete="Finish A"},
@@ -401,6 +403,7 @@ eq(face("accept").binding.creatureID,5516,"portrait uses selected trainer")
 eq(face("accept").icon.texture,"portrait:901","portrait uses selected template")
 details.parts.accept.button.scripts.OnClick(details.parts.accept.button)
 eq(VoiceOver.played.speakerID,5516,"playback uses same trainer")
+eq(VoiceOver.played.filePath,chosen.filePath,"playback reuses chosen file")
 assert(VoiceOver.played~=chosen,"playback mutates a copy, not the page selection")
 details:RebindPortraits()
 eq(details.parts.accept.request,chosen,"rebind retains selection")
