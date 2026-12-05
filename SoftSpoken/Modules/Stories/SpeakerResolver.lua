@@ -19,17 +19,6 @@ local function SafeCall(fn, ...)
     if ok then return first, second end
 end
 
-local function CreatureFromGUID(guid)
-    if type(guid) ~= "string" or guid == "" then return nil end
-    return PositiveID(SafeCall(Utils.GetCreatureIDFromGUID, Utils, guid))
-end
-
-local function GUIDKind(guid)
-    if Utils and type(Utils.GetGUIDType) == "function" then
-        return SafeCall(Utils.GetGUIDType, Utils, guid)
-    end
-end
-
 -- The quest source is server-supplied. Ordinary gossip has no quest-dialog
 -- snapshot and uses only the interaction token, never target or mouseover.
 function SpeakerResolver:ReadLive(dialog)
@@ -76,11 +65,6 @@ function SpeakerResolver:ReadLive(dialog)
     return guid, name, isObjectOrItem, speakerID, sex, kind
 end
 
-function SpeakerResolver:StageForEvent(event)
-    local spec=Stages:ForEvent(event)
-    return spec and spec.key
-end
-
 -- Translate the language-independent participant kinds only at the GUID
 -- boundary. The quest provider owns all imported participant fields.
 local function ToGUID(kind)
@@ -100,39 +84,6 @@ local function Candidates(id,stage)
     local result=Entities:GetStage(id,stage,SafeCall(UnitFactionGroup,"player"))
     return result and result.participants or {}
 end
--- The canonical candidate list is fully typed. Keep the legacy public
--- MultipleSpeakers return shape at this boundary for existing UI callers.
-function SpeakerResolver:MultipleSpeakers(questID, stage)
-    local id=PositiveID(questID)
-    if not id then return nil end
-    local candidates=Candidates(id,stage)
-    if table.getn(candidates)<=1 then return nil end
-    local result={}
-    for _,p in ipairs(candidates) do
-        if p.kind=="creature" then table.insert(result,p.id)
-        else table.insert(result,{kind=ToGUID(p.kind),id=p.id}) end
-    end
-    return result
-end
-
-function SpeakerResolver:ForQuest(questID, stage)
-    local id=PositiveID(questID)
-    if not id or not Stages:Get(stage) then return nil end
-    local candidates=Candidates(id,stage)
-    if table.getn(candidates)>1 then return nil end
-    local participant=candidates[1]
-    if participant then return ToGUID(participant.kind),participant.id end
-
-    -- Legacy quests with no corpus starter still use the pack's giver lookup.
-    -- The same pack fallback remains in place for absent ender metadata.
-    local data = DataModules
-    -- Do not use "data and SafeCall(...)": Lua truncates the second return.
-    local kind, speaker
-    if data then kind, speaker = SafeCall(data.GetQuestLogQuestGiverTypeAndID, data, id) end
-    speaker = PositiveID(speaker)
-    if kind and speaker then return kind, speaker end
-end
-
 function SpeakerResolver:Name(kind, id, fallback, locale)
     local data = DataModules
     local name,language
@@ -149,15 +100,16 @@ end
 
 -- Resolve only the selected participant, not a complete hypothetical
 -- narration request for every eligible speaker.
-function SpeakerResolver:ResolveQuest(request)
-    local stage = self:StageForEvent(request.event)
+function SpeakerResolver:ResolveQuest(request, identityOnly)
+    local spec = Stages:ForEvent(request.event)
+    local stage = spec and spec.key
     local id = PositiveID(request.questID)
     local candidates = id and stage and Candidates(id, stage) or {}
     local participant = DataModules:SelectQuestSpeaker(id, request.event, candidates)
     local kind, speaker
     if participant then
         kind, speaker = ToGUID(participant.kind), participant.id
-    elseif table.getn(candidates) == 0 then
+    elseif id and stage and table.getn(candidates) == 0 then
         -- Legacy giver metadata is only a fallback for incomplete stage
         -- knowledge, never a substitute for an excluded faction participant.
         local faction = SafeCall(UnitFactionGroup,"player")
@@ -165,47 +117,18 @@ function SpeakerResolver:ResolveQuest(request)
         for _, p in ipairs(id and Entities:GetParticipants(id) or {}) do
             if p.faction and p.faction ~= faction then excluded = true end
         end
-        if not excluded then kind, speaker = self:ForQuest(id, stage) end
+        if not excluded then
+            kind, speaker = DataModules:GetQuestLogQuestGiverTypeAndID(id)
+            speaker = PositiveID(speaker)
+            if not speaker then kind = nil end
+        end
     end
     request.speakerResolved = true
     request.speakerKind, request.speakerID = kind, speaker
     request.unitGUID, request.npcSex = nil, nil
     request.unitIsObjectOrItem = kind ~= nil and not Enums.GUID:IsCreature(kind)
+    if identityOnly then return request end
     request.name = self:Name(kind, speaker, request.title)
     local voiced = DataModules:PrepareSound(request)
     return request, voiced and true or false
-end
-
--- Captured identity wins. Offline clips may still carry a static GUID
--- or use the quest's indexed speaker. Never identify a queued line by name.
-function SpeakerResolver:ForSound(soundData)
-    if type(soundData) ~= "table" then return nil end
-
-    -- A live interaction already resolved its speaker for audio. Use that
-    -- exact snapshot, even if the NPC is now out of view or a different unit
-    -- occupies the interaction token. A captured non-creature stays faceless.
-    if soundData.speakerResolved or soundData.speakerKind ~= nil then
-        return soundData.speakerKind, PositiveID(soundData.speakerID)
-    end
-
-    local stage = self:StageForEvent(soundData.event)
-    local indexedKind, indexedID
-    if stage then indexedKind, indexedID = self:ForQuest(soundData.questID, stage) end
-
-    if soundData.unitIsObjectOrItem then
-        if indexedKind and not Enums.GUID:IsCreature(indexedKind) then
-            return indexedKind, indexedID
-        end
-        return nil
-    end
-
-    local guid = soundData.unitGUID
-    if type(guid) == "string" and guid ~= "" then
-        local kind = GUIDKind(guid)
-        if kind == Enums.GUID.Item or kind == Enums.GUID.GameObject then return kind, nil end
-        local creatureID = CreatureFromGUID(guid)
-        if creatureID then return Enums.GUID.Creature, creatureID end
-    end
-    if indexedKind then return indexedKind, indexedID end
-
 end
