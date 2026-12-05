@@ -507,12 +507,32 @@ record.variants={
     {recording="1220-accept-specific",speakers={{kind="creature",id=4947,default=true}}},
 }
 native.NativeAudio.recordings["1220-accept-specific"]={duration=17}
+-- Selection traverses assignments and prepares only the winning request.
+local calls, names = 0, 0
+local originalPrepare, originalName = modules.PrepareSound, R.Name
+modules.PrepareSound=function(self,data)
+    calls=calls+1
+    return originalPrepare(self,data)
+end
+R.Name=function(self,...)
+    names=names+1
+    return originalName(self,...)
+end
+record.variants[2]={recording="ineligible-specific",speakers={{kind="creature",id=9999,default=true}}}
+native.NativeAudio.recordings["ineligible-specific"]={duration=19}
+record.variants[3]={recording="unknown-sex-specific",speakers={{kind="creature",id=1111,bodies={"human-female"}}}}
+native.NativeAudio.recordings["unknown-sex-specific"]={duration=20}
 local request,voiced=R:ResolveQuest({questID=1220,event=soundEvent.QuestAccept,title="Quest 1220"})
 assert(voiced)
 expect(request.speakerID,4947)
 expect(request.unitGUID,nil)
 expect(request.npcSex,nil)
 expect(request.speakerResolved,true)
+expect(calls,1)
+expect(names,1)
+expect(request.fileName,"1220-accept-specific")
+modules.PrepareSound=originalPrepare
+R.Name=originalName
 local found,_,match=modules:PrepareSound(request)
 assert(found)
 expect(match,1)
@@ -534,6 +554,26 @@ assert(voiced)
 expect(request.speakerID,1111)
 local _,_,generic=modules:PrepareSound(request)
 expect(generic,0)
+-- Legacy assignments remain eligible for offline selection.
+other.QuestFileLookupByNPCID["1220-accept"]={[4947]="german-giver"}
+other.SoundLengthLookupByFileName["german-giver"]=22
+VoiceOver.Language.ResolutionOrder=function() return {"deDE","enUS"} end
+request,voiced=R:ResolveQuest({questID=1220,event=soundEvent.QuestAccept,title="Quest 1220"})
+assert(voiced)
+expect(request.speakerID,4947)
+expect(request.fileName,"german-giver")
+expect(request.language,"deDE")
+-- An indexed assignment with an invalid path must not choose the speaker.
+record.variants[1].recording="../invalid"
+native.NativeAudio.recordings["../invalid"]={duration=12}
+VoiceOver.Language.ResolutionOrder=function() return {"enUS","deDE"} end
+request,voiced=R:ResolveQuest({questID=1220,event=soundEvent.QuestAccept,title="Quest 1220"})
+assert(voiced)
+expect(request.speakerID,1111)
+expect(request.fileName,"1220-accept")
+native.NativeAudio.recordings["../invalid"]=nil
+native.NativeAudio.recordings["ineligible-specific"]=nil
+native.NativeAudio.recordings["unknown-sex-specific"]=nil
 record.variants=originalVariants
 local unknown={questID=1220,event=soundEvent.QuestAccept,speakerResolved=true}
 local k,i=R:ForSound(unknown)
