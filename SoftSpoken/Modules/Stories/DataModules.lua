@@ -1239,7 +1239,11 @@ function DataModules:IsOtherSex(soundData)
 end
 
 -- Follow-up identity is its existing broadcast line ID; only casting belongs here.
-function DataModules:GetNativeFollowupFile(module, line, speaker, sex)
+function DataModules:GetNativeFollowupFile(module, line, speaker, sex, exactSex)
+    if exactSex then
+        if sex ~= 2 and sex ~= 3 then return nil end
+        return SelectVariant(module.NativeAudio.followup[line], "creature", speaker, sex)
+    end
     return Native.Followup(module, line, speaker, sex)
 end
 
