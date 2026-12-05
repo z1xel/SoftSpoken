@@ -119,31 +119,17 @@ local function PortraitFor(soundData)
         return Faceless(soundData)
     end
     local creatureID = kind and Enums.GUID:IsCreature(kind) and speakerID or nil
-    -- A captured creature without a template has no reliable model. Do not
-    -- replace it with an NPC guessed from a name or the quest's static giver.
-    if soundData.speakerKind ~= nil and not creatureID then return CrestFallback() end
-    -- On unextended Vanilla, retain the legacy name-based model attempt.
-    -- Never interpret a quest ID as a creature ID.
-    local original = {
-        kind = "model",
-        creatureID = creatureID or soundData.name,
-        animation = 60,
+    -- Without a known creature, do not guess a model from the current unit.
+    if not creatureID or rawget(_G, "SoftSpokenClassicPortraits") == false then
+        return CrestFallback()
+    end
+    local okInfo, displayID = pcall(Spoken.GetCreatureDisplayID, Spoken, creatureID)
+    return {
+        kind = "creature", creatureID = creatureID,
+        displayID = okInfo and displayID or nil,
+        -- Missing creature data is requested by the renderer.
         fallback = CrestFallback(),
     }
-    if rawget(_G, "SoftSpokenClassicPortraits") ~= false and creatureID and
-       C_CreatureInfo and type(C_CreatureInfo.GetCreatureInfoByID) == "function" and
-       Spoken and type(Spoken.GetCreatureDisplayID) == "function" then
-        local okInfo, displayID = pcall(Spoken.GetCreatureDisplayID, Spoken, creatureID)
-        if not okInfo then displayID = nil end
-        return {
-            kind = "creature", creatureID = creatureID,
-            displayID = displayID,
-            -- The renderer requests uncached data asynchronously; the
-            -- same faction crest is used by the Compendium.
-            fallback = CrestFallback(),
-        }
-    end
-    return original
 end
 
 -- The Stop Gossip control, anchored to the header as it always was. The one place the
