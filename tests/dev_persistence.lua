@@ -92,6 +92,21 @@ CreateFrame=function()
     function startupFrame:UnregisterEvent() end
     return startupFrame
 end
+-- The native dependency is present; only migration is intentionally blocked.
+local noop=function() end
+env.SoundUtils={BackendError=function() return nil end}
+UnitGUID=noop
+C_QuestLog={GetQuestDialogInfo=noop,GetQuestIDForLogIndex=noop,GetTitleForQuestID=noop,
+    RequestLoadQuestByID=noop,IsOnQuest=noop}
+GetQuestsCompleted=noop
+C_CreatureInfo={GetCreatureID=noop,GetCreatureInfoByID=noop,RequestLoadCreatureByID=noop}
+SetPortraitTextureFromCreatureDisplayID=noop
+C_Item={GetItemIconByID=noop}
+C_GossipInfo={GetOptions=noop,SelectOption=noop,SelectOptionByIndex=noop}
+C_Timer={After=noop}
+RunNextFrame=noop
+C_DurationUtil={CreateDuration=noop}
+Enum={StatusBarInterpolation={},StatusBarTimerDirection={}}
 dofile("SoftSpoken/Startup.lua")
 local startup=env.StartupController
 event="PLAYER_LOGIN"
