@@ -1285,6 +1285,22 @@ local function RecordingOption(module, stem, gendered, event)
         module=module, language=module.METADATA.Language}
 end
 
+local function ExpandCandidates(names)
+    local candidates, seen = {}, {}
+    local function Add(name)
+        if not seen[name] then
+            seen[name] = true
+            table.insert(candidates, name)
+        end
+    end
+    for _, name in ipairs(names) do
+        Add(name)
+        local aliases = GossipAliases and GossipAliases[name]
+        for _, alias in ipairs(aliases or {}) do Add(alias) end
+    end
+    return candidates
+end
+
 -- Intersect the stage's recorded assignments with the ordered eligible
 -- participants. Unknown offline sex cannot authorize a body-only take.
 -- Language precedes specificity; ties between speakers keep corpus order.
@@ -1298,15 +1314,37 @@ function DataModules:SelectQuestSpeaker(questID, event, participants)
         eligible[participant.kind..":"..participant.id] = index
     end
     for _, language in ipairs(Language:ResolutionOrder()) do
-        local best, generic
-        local function Available(module, stem)
-            if type(stem) ~= "string" or stem == "" then return false end
-            return RecordingOption(module, stem, self:AddPlayerGenderToFilename(stem), event) ~= nil
+        local best, weak, generic
+        local available = {}
+        -- A filename may also be supplied by another pack in this language.
+        -- Share the playback resolver's alias and pack-priority rules, and
+        -- inspect each stem only once during this selection.
+        local function Available(stem)
+            if type(stem) ~= "string" or stem == "" then return nil end
+            if available[stem] ~= nil then return available[stem] or nil end
+            for _, name in ipairs(ExpandCandidates({stem})) do
+                local gendered = self:AddPlayerGenderToFilename(name)
+                for _, module in self:GetModules() do
+                    if module.METADATA.Language == language then
+                        local option = RecordingOption(module, name, gendered, event)
+                        if option then available[stem] = option; return option end
+                    end
+                end
+            end
+            available[stem] = false
         end
         local function Consider(module, kind, id, stem)
             local index = eligible[kind..":"..id]
-            if index and (not best or index < best) and Available(module, stem) then
+            if not index or (best and index >= best) then return end
+            local option = Available(stem)
+            if not option then return end
+            -- A file from a different pack is not proof of that pack's
+            -- casting. Retain it as an available, lower-confidence fallback.
+            if option.module == module and (option.fileName == stem or
+                option.fileName == self:AddPlayerGenderToFilename(stem)) then
                 best = index
+            elseif not weak or index < weak then
+                weak = index
             end
         end
         for _, module in self:GetModules() do
@@ -1327,7 +1365,7 @@ function DataModules:SelectQuestSpeaker(questID, event, participants)
                                 end
                             end
                         end
-                        generic = generic or Available(module, record.default)
+                        generic = generic or Available(record.default)
                     end
                 else
                     for _, kind in ipairs({"creature", "gameobject"}) do
@@ -1338,11 +1376,12 @@ function DataModules:SelectQuestSpeaker(questID, event, participants)
                         end
                     end
                 end
-                generic = generic or Available(module, line) or Available(module, GreetingOfVoice(line))
+                generic = generic or Available(line) or Available(GreetingOfVoice(line))
             end
         end
         if best then return participants[best] end
         if generic then return participants[1] end
+        if weak then return participants[weak] end
     end
     return participants[1]
 end
@@ -1466,21 +1505,6 @@ function DataModules:ResolveSoundFile(soundData, instead, candidatesForLanguage)
     -- a sibling's name beats the fallback language under the line's own.
     local languages = Language:ResolutionOrder()
 
-    local function ExpandCandidates(names)
-        local candidates, seen = {}, {}
-        local function Add(name)
-            if not seen[name] then
-                seen[name] = true
-                table.insert(candidates, name)
-            end
-        end
-        for _, name in ipairs(names) do
-            Add(name)
-            local aliases = GossipAliases and GossipAliases[name]
-            for _, alias in ipairs(aliases or {}) do Add(alias) end
-        end
-        return candidates
-    end
     -- Keep playable alternatives in the same language/alias/pack order. Metadata
     -- only tells us where a file *should* be; ClassicAPI is the first authority
     -- that can reject an absent physical MP3. The queue can then try the next
