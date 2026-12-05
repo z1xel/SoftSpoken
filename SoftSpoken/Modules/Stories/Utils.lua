@@ -24,19 +24,11 @@ function Utils:GetIDFromGUID(guid)
     return assert(tonumber((select(5, strsplit("-", rest)))), format([[Failed to retrieve ID from GUID "%s"]], guid))
 end
 
---- Returns the creature ID a GUID names, or nil for any other object, a GUID the helpers
---- above reject, or a client before 2.3 where Compatibility.lua removes them. Guarded with
---- pcall because those helpers assert, and the callers run on chat and playback events.
+-- The current ClassicAPI resolves the live creature template.
 function Utils:GetCreatureIDFromGUID(guid)
-    if type(guid) ~= "string" or guid == "" or not (self.GetGUIDType and self.GetIDFromGUID) then
-        return nil
-    end
-    local okType, guidType = pcall(self.GetGUIDType, self, guid)
-    if not (okType and guidType and Enums.GUID:IsCreature(guidType) and Enums.GUID:CanHaveID(guidType)) then
-        return nil
-    end
-    local okID, id = pcall(self.GetIDFromGUID, self, guid)
-    return okID and id or nil
+    if type(guid) ~= "string" or guid == "" then return nil end
+    local id = C_CreatureInfo.GetCreatureID(guid)
+    if type(id) == "number" and id > 0 and id == math.floor(id) then return id end
 end
 
 --- Returns a dummy WorldObject GUID using the provided `Enums.GUID` type and ID.
@@ -69,36 +61,11 @@ function Utils:GetNPCGUID()
     return NotSecret(UnitGUID("questnpc")) or NotSecret(UnitGUID("npc"))
 end
 
--- The 1.12 client does not know "questnpc", even when SuperWoW supplies UnitGUID.
-local SEX_UNITS = Version.IsLegacyVanilla
-    and { "npc", "target", "mouseover" }
-    or { "questnpc", "npc", "target", "mouseover" }
-
---- The sex (UnitSex: 2 male, 3 female) the unit a GUID names is drawn as, where a unit token
---- on screen still points at it: the one being talked to, the target or the mouseover.
----@param unitGUID string|nil
----@return number|nil sex
+-- An absent GUID unit has no sex; do not search other unit tokens.
 function Utils:GetSexForGUID(unitGUID)
-    if not unitGUID or not UnitGUID or not UnitSex then
-        return
-    end
-    -- ClassicAPI supports a GUID literal as a unit token. Verify the
-    -- round-trip before reading sex; older clients can reject that token.
-    local guidOK, resolved = pcall(UnitGUID, unitGUID)
-    if guidOK and NotSecret(resolved) == unitGUID then
-        local sexOK, sex = pcall(UnitSex, unitGUID)
-        if sexOK and (sex == 2 or sex == 3) then return sex end
-    end
-    for _, unit in ipairs(SEX_UNITS) do
-        -- Compatibility extensions may expose UnitGUID without supporting all unit tokens.
-        local guidOK, guid = pcall(UnitGUID, unit)
-        if guidOK and NotSecret(guid) == unitGUID then
-            local sexOK, sex = pcall(UnitSex, unit)
-            if sexOK then
-                return NotSecret(sex)
-            end
-        end
-    end
+    if not unitGUID then return nil end
+    local sex = UnitSex(unitGUID)
+    if sex == 2 or sex == 3 then return sex end
 end
 
 --- Returns whether the NPC that's being interacted with while a GossipFrame or QuestFrame is visible is a GameObject or Item.
