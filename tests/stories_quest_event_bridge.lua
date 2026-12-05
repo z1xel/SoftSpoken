@@ -26,7 +26,8 @@ _G.C_QuestLog = {GetQuestDialogInfo=function()
         text=prefix .. current.title,questGiverGUID=liveGUID}
 end}
 _G.StaticPopupDialogs, _G.OKAY = {}, "OK"
-_G.format = string.format -- WoW exposes this global alias; stock Lua 5.1 does not.
+_G.format = string.format -- WoW exposes these global aliases; stock Lua 5.1 does not.
+_G.getn = table.getn
 
 local function frame()
     local f = { registered = {}, scripts = {} }
