@@ -12,11 +12,8 @@ end
 
 -- Turtle may expose UnitGUID through client extensions. Its legacy hexadecimal
 -- GUID format is not the 4.x+ Player-... format; preserve the 1.12 resolver.
-if not UnitGUID then
-    Utils.GetGUIDType=nil
-    Utils.GetIDFromGUID=nil
-    Utils.MakeGUID=function() end
-else
+-- ClassicAPI is required; keep the actual Vanilla hexadecimal adapter.
+do
     Enums.GUID.Player     = tonumber("0000", 16)
     Enums.GUID.Item       = tonumber("4000", 16)
     Enums.GUID.Creature   = tonumber("F130", 16)
@@ -74,9 +71,8 @@ function Utils:GetNPCName()
 end
 function Utils:GetNPCGUID()
     -- Vanilla's interaction token, not the player's current target.
-    if type(UnitGUID) ~= "function" or not self.GetGUIDType then return nil end
-    local ok, guid = pcall(UnitGUID, "npc")
-    if not ok or type(guid) ~= "string" or string.len(guid) ~= 18
+    local guid = UnitGUID("npc")
+    if type(guid) ~= "string" or string.len(guid) ~= 18
         or not string.find(guid, "^0[xX]%x+$") or string.find(guid, "^0[xX]0+$") then return nil end
     local kind = self:GetGUIDType(guid)
     if Enums.GUID:CanHaveID(kind) or kind == Enums.GUID.Player or kind == Enums.GUID.Item then
