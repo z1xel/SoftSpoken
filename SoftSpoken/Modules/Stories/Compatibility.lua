@@ -161,7 +161,15 @@ function Utils:GetNPCName()
     return UnitName("npc")
 end
 function Utils:GetNPCGUID()
-    return nil
+    -- Vanilla's interaction token, not the player's current target.
+    if type(UnitGUID) ~= "function" or not self.GetGUIDType then return nil end
+    local ok, guid = pcall(UnitGUID, "npc")
+    if not ok or type(guid) ~= "string" or string.len(guid) ~= 18
+        or not string.find(guid, "^0[xX]%x+$") or string.find(guid, "^0[xX]0+$") then return nil end
+    local kind = self:GetGUIDType(guid)
+    if Enums.GUID:CanHaveID(kind) or kind == Enums.GUID.Player or kind == Enums.GUID.Item then
+        return guid
+    end
 end
 function Utils:IsNPCObjectOrItem()
     return not UnitExists("npc")
