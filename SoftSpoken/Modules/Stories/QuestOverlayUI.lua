@@ -95,7 +95,7 @@ function QuestOverlayUI:RecheckVisibleRowLayouts()
         local questIndex = i + Utils:GetQuestLogScrollOffset()
         if questIndex > numEntries then break end
         local title, _, _, isHeader, _, _, _, questID = GetQuestLogTitle(questIndex)
-        if not isHeader then
+        if not isHeader and questID then
             local button = self.questPlayButtons[questID]
             if button and button:IsShown() then
                 local row = Utils:GetQuestLogTitleFrame(i)
@@ -349,7 +349,7 @@ function QuestOverlayUI:Update()
         local title, level, suggestedGroup, isHeader, isCollapsed, isComplete, frequency, questID = GetQuestLogTitle(
             questIndex)
 
-        if not isHeader then
+        if not isHeader and questID then
             if not self.questPlayButtons[questID] then
                 self:CreatePlayButton(questID)
             end
