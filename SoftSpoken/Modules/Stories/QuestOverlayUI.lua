@@ -169,25 +169,29 @@ end
 --- view. `origin` names the screen for the debug log.
 function QuestOverlayUI:BindPlayButton(playButton, questID, soundTitle, origin, request)
     request = request or ResolveQuest(questID,soundTitle,origin)
+    local revision = self.voiceRevision or 0
     PrimeGiver(request)
     playButton:SetScript("OnClick", function(self)
-        if not self.soundData then
-            self.soundData = {}
-            for key,value in pairs(request) do self.soundData[key]=value end
-        end
-
         local soundData = self.soundData
-        local isPlaying = StoriesNarrator:Contains(soundData)
-
+        local isPlaying = soundData and StoriesNarrator:Contains(soundData)
         if not isPlaying then
-            StoriesNarrator:PlayResolved(soundData)
-            QuestOverlayUI:SetPlayButtonState(self)
-
+            if revision ~= (QuestOverlayUI.voiceRevision or 0) then
+                request = ResolveQuest(questID,soundTitle,origin)
+                revision = QuestOverlayUI.voiceRevision or 0
+                PrimeGiver(request)
+            end
+            soundData = {}
+            for key,value in pairs(request) do soundData[key]=value end
+            self.soundData = soundData
             soundData.stopCallback = function()
                 -- Only if the button still stands for this line: it may have been rebound since.
                 if self.soundData == soundData then self.soundData = nil end
                 QuestOverlayUI:SetPlayButtonState(self)
             end
+            if not StoriesNarrator:PlayNow(soundData,true) then
+                if self.soundData == soundData then self.soundData = nil end
+            end
+            QuestOverlayUI:SetPlayButtonState(self)
         else
             StoriesNarrator:Remove(soundData)
         end
@@ -283,6 +287,12 @@ function QuestOverlayUI:UpdatePlayButton(soundTitle, questID, questLogTitleFrame
 
     QuestOverlayUI:UpdateQuestTitle(questLogTitleFrame, playButton, normalText, questCheck, soundTitle)
     self:BindPlayButton(playButton, questID, soundTitle,nil,request)
+end
+
+function QuestOverlayUI:InvalidateVoiceSelection()
+    self.voiceRevision = (self.voiceRevision or 0) + 1
+    self:Update()
+    if self.UpdateDetailsPlayButton then self:UpdateDetailsPlayButton() end
 end
 
 function QuestOverlayUI:Update()
