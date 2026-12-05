@@ -82,6 +82,13 @@ function Utils:GetSexForGUID(unitGUID)
     if not unitGUID or not UnitGUID or not UnitSex then
         return
     end
+    -- ClassicAPI supports a GUID literal as a unit token. Verify the
+    -- round-trip before reading sex; older clients can reject that token.
+    local guidOK, resolved = pcall(UnitGUID, unitGUID)
+    if guidOK and NotSecret(resolved) == unitGUID then
+        local sexOK, sex = pcall(UnitSex, unitGUID)
+        if sexOK and (sex == 2 or sex == 3) then return sex end
+    end
     for _, unit in ipairs(SEX_UNITS) do
         -- Compatibility extensions may expose UnitGUID without supporting all unit tokens.
         local guidOK, guid = pcall(UnitGUID, unit)
