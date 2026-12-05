@@ -10,7 +10,7 @@ It describes the upcoming **SoftSpoken v0.9.0-beta** code on `dev`, not a change
 
 ## Required client extension
 
-- **Baseline: ClassicAPI v1.18.14 or newer** (`CLASSIC_API_VERSION >= 11814`).
+- **Historical audio transport baseline: ClassicAPI v1.18.14 or newer** (`CLASSIC_API_VERSION >= 11814`).
   This is an intentionally conservative **documented release baseline**, not
   a claim that older releases could never support these APIs.
 - This was checked against the tagged [ClassicAPI v1.18.14 native sound source](https://github.com/brues-code/ClassicAPI/blob/v1.18.14/src/sound/Play.cpp)
@@ -19,10 +19,11 @@ It describes the upcoming **SoftSpoken v0.9.0-beta** code on `dev`, not a change
   `PlaySoundFile`, `StopSound`, and `C_Sound.IsPlaying`. If these are absent
   or too old, SoftSpoken refuses narration admission with a versioned error
   instead of treating a Vanilla playback result as a usable handle.
-- **Progress bar tiers:** v1.19.0+ exposes native duration-driven status bars;
-  **v1.19.1+ is recommended** for correct status-fill geometry and spark
-  anchoring. The playback transport still accepts v1.18.14+, using a static
-  progress estimate when native duration objects are unavailable.
+- **Current native-dialogue development branch:** the latest ClassicAPI is
+  required, including native quest dialogue and duration-driven status bars.
+  The centralized startup gate checks required capabilities; the historical
+  transport baseline alone is not sufficient. No old-version progress fallback
+  remains.
 - **OctoWoW:** enable ClassicAPI through the **launcher Mods tab** before
   starting the client. An `!!!ClassicAPI` addon folder alone does not prove
   the native extension is active. For manually managed Vanilla clients,
@@ -81,11 +82,9 @@ and 1.12 CastingBar spark preserve the existing Large Window appearance.
 There is no per-frame Lua width update. The native status-bar fill geometry
 also lets the spark stay attached to its edge (v1.19.1+ fixes that geometry).
 
-The audio backend still supports ClassicAPI v1.18.14+. On older releases
-without the duration API, the StatusBar displays the most recently provided
-static estimate rather than attempting to bind an unavailable native timer.
-**v1.19.1+ is recommended for the animated progress indicator**; this does not
-change the minimum requirement of the audio transport.
+The current native-dialogue development branch requires native duration
+support at startup. Static estimates remain for paused or completed playback,
+not as an alternate backend for older ClassicAPI versions.
 
 `SoundQueue:Share` and `VoiceElapsed` still supply the duration estimate;
 `C_Sound.IsPlaying` alone controls completion. A one-shot guard switches the
