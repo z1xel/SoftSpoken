@@ -243,11 +243,10 @@ local function PaintItemIcon(holder,icon,speaker)
 end
 
 -- ClassicAPI resolves the icon by item ID, even if the item isn't in the
--- player's bags. Its cache miss initiates a load; a bag icon is an optional
--- fallback for clients without this API (and while the data is still loading).
+-- player's bags. Its cache miss initiates a load; a bag icon can still
+-- supply artwork while the requested data is loading.
 local function ResolveItemIcon(itemID,questID)
-    local info=rawget(_G,"C_Item")
-    local icon=info and API(info.GetItemIconByID,itemID)
+    local icon=API(C_Item.GetItemIconByID,itemID)
     if ValidIcon(icon) then return icon end
     if Spoken and type(Spoken.QuestItemIcon)=="function" then
         icon=API(Spoken.QuestItemIcon,Spoken,questID)
@@ -552,8 +551,7 @@ function QuestPage.Create(page)
         self:OnItemInfoReceived(Number(itemID) or Number(_G.arg1),result)
     end)
     for _,eventName in ipairs({"GET_ITEM_INFO_RECEIVED","ITEM_DATA_LOAD_RESULT"}) do
-        -- Old clients without ClassicAPI may reject these custom events.
-        pcall(self.events.RegisterEvent,self.events,eventName)
+        self.events:RegisterEvent(eventName)
     end
     self.elapsed=0
     self.events:SetScript("OnUpdate",function(_,elapsed)
