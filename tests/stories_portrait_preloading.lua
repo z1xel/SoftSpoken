@@ -29,7 +29,7 @@ SSCQuestState={IsSeen=function(self,id) return id~=24 and id~=25 end}
 VoiceOver={
     Enums={GUID={Creature=8,GameObject=11,IsCreature=function(self,v) return v==8 end}},
     SpeakerResolver={ResolveQuest=function(self,request,identityOnly)
-        eq(identityOnly,true,"preloading requests identity only")
+        eq(identityOnly,"identity","preloading requests identity only")
         local id,stage=request.questID,request.event
         request.speakerKind=id==25 and 11 or 8
         request.speakerID=id==25 and 9001 or
