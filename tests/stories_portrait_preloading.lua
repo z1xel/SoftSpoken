@@ -24,13 +24,17 @@ C_CreatureInfo={
 SetPortraitTextureFromCreatureDisplayID=function() end
 local giver={}
 for i=1,25 do giver[i]=1000+i end
+SSCQuestEntities={Stages={Event=function(_,stage) return stage end}}
 SSCQuestState={IsSeen=function(self,id) return id~=24 and id~=25 end}
 VoiceOver={
     Enums={GUID={Creature=8,GameObject=11,IsCreature=function(self,v) return v==8 end}},
-    SpeakerResolver={ForQuest=function(self,id,stage)
-        if id==25 then return 11,9001 end
-        if stage=="accept" then return 8,giver[id] end
-        return 8,giver[id] and giver[id]+500
+    SpeakerResolver={ResolveQuest=function(self,request,identityOnly)
+        eq(identityOnly,true,"preloading requests identity only")
+        local id,stage=request.questID,request.event
+        request.speakerKind=id==25 and 11 or 8
+        request.speakerID=id==25 and 9001 or
+            (stage=="accept" and giver[id] or (giver[id] and giver[id]+500))
+        return request
     end},
 }
 Spoken={
