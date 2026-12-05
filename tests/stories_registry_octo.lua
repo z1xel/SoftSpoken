@@ -26,6 +26,8 @@ assert(SSCTurtleAreaMeta==nil,"legacy area metadata must not load")
 UnitRace=function() return "Unknown" end
 UnitClass=function() return "Unknown" end
 GetLocale=function() return "enUS" end
+GetTime=function() return 0 end
+C_QuestLog={GetTitleForQuestID=function() return nil end,RequestLoadQuestByID=function() return true end}
 CreateFrame=function() return {RegisterEvent=function() end,SetScript=function() end} end
 local nativeMapCalls=0
 C_Map={GetMapInfo=function() nativeMapCalls=nativeMapCalls+1;return {name="WRONG NATIVE NAME"} end}
