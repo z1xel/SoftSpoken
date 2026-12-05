@@ -27,7 +27,7 @@ VoiceOver=setmetatable({
     AddonFolder="SoftSpoken",
     format=string.format,
     Enums={SoundEvent={QuestAccept=1},GUID={Creature=8,GameObject=11,IsCreature=function(self,k) return k==8 end}},
-    SpeakerResolver={ResolveQuest=function(_,request)
+    DataModules={PrepareQuest=function(_,request)
         preparations=preparations+1
         request.speakerKind=typeByQuest[request.questID]
         request.speakerID=idByQuest[request.questID]
@@ -35,7 +35,8 @@ VoiceOver=setmetatable({
         request.fileName="take-"..tostring(request.speakerID)
         request.filePath=request.fileName..".mp3"
         return request,true
-    end},
+    end,
+    GetQuestLogQuestGiverTypeAndID=function(self,quest) return typeByQuest[quest],idByQuest[quest] end},
     StoriesNarrator={
         Contains=function(_,clip) return clip==played end,
         PlayNow=function(_,clip,prepared)
@@ -48,9 +49,6 @@ VoiceOver=setmetatable({
             if clip.stopCallback then clip.stopCallback() end
         end,
     },
-    DataModules={GetQuestLogQuestGiverTypeAndID=function(self,quest)
-        return typeByQuest[quest],idByQuest[quest]
-    end},
 },{__index=_G})
 dofile("SoftSpoken/Modules/Stories/QuestOverlayUI.lua")
 local overlay=VoiceOver.QuestOverlayUI
