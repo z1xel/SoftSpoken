@@ -119,7 +119,7 @@ overlayEnv.StoriesAddon={IsPartOn=function() return true end}
 overlayEnv.DataModules={PrepareSound=function(_,clip)
     return clip.questID==102
 end}
-overlayEnv.SpeakerResolver={ResolveQuest=function(_,request) return request,overlayEnv.DataModules:PrepareSound(request) end}
+overlayEnv.DataModules.PrepareQuest=function(_,request) return request,overlayEnv.DataModules:PrepareSound(request) end
 overlayEnv.Utils.GetQuestLogScrollOffset=function() return 0 end
 overlayEnv.Utils.GetQuestLogTitleFrame=function(_,i) return {row=i} end
 overlayEnv.Utils.GetQuestLogTitleNormalText=function(_,i) return {row=i} end
