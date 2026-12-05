@@ -100,7 +100,7 @@ end
 
 -- Resolve only the selected participant, not a complete hypothetical
 -- narration request for every eligible speaker.
-function SpeakerResolver:ResolveQuest(request, identityOnly, availabilityOnly)
+function SpeakerResolver:ResolveQuest(request, mode)
     local spec = Stages:ForEvent(request.event)
     local stage = spec and spec.key
     local id = PositiveID(request.questID)
@@ -127,8 +127,8 @@ function SpeakerResolver:ResolveQuest(request, identityOnly, availabilityOnly)
     request.speakerKind, request.speakerID = kind, speaker
     request.unitGUID, request.npcSex = nil, nil
     request.unitIsObjectOrItem = kind ~= nil and not Enums.GUID:IsCreature(kind)
-    if identityOnly then return request end
-    if not availabilityOnly then request.name = self:Name(kind, speaker, request.title) end
+    if mode == "identity" then return request end
+    if mode ~= "availability" then request.name = self:Name(kind, speaker, request.title) end
     local voiced = DataModules:PrepareSound(request)
     return request, voiced and true or false
 end
