@@ -1261,6 +1261,92 @@ end
 ---@return boolean found Whether the sound is found and can be played
 --- Whether a pack has the line, filling in its file, length and pack if so. When not, the second
 --- value says why, for the debug log.
+-- A single metadata/path check, shared by selection and playback. Physical
+-- file rejection still belongs to the audio queue.
+local function RecordingOption(module, stem, gendered, event)
+    local data = module.SoundLengthLookupByFileName
+    if not module.NativeAudio and not data then return nil end
+    local function Duration(name)
+        if module.NativeAudio then return Native.Duration(module, name) end
+        return data[name]
+    end
+    local fileName = stem
+    local length = Duration(gendered)
+    if length then fileName = gendered else length = Duration(stem) end
+    if length == nil or not ValidRelativeFile(fileName) then return nil end
+    local relative = fileName
+    if module.GetSoundPath then
+        local ok, result = pcall(module.GetSoundPath, module, fileName, event)
+        relative = ok and result or nil
+    end
+    if not ValidRelativeFile(relative) then return nil end
+    local path = format([[Interface\AddOns\%s\%s]], module.METADATA.AddonName, relative)
+    return {fileName=fileName, filePath=path, path=path, length=EstimateDuration(length),
+        module=module, language=module.METADATA.Language}
+end
+
+-- Intersect the stage's recorded assignments with the ordered eligible
+-- participants. Unknown offline sex cannot authorize a body-only take.
+-- Language precedes specificity; ties between speakers keep corpus order.
+function DataModules:SelectQuestSpeaker(questID, event, participants)
+    local stage = Stages:ForEvent(event)
+    local ref = stage and Stages:Reference(questID, stage.key)
+    if not ref or table.getn(participants) == 0 then return nil end
+    local line = ref.audioKey
+    local eligible = {}
+    for index, participant in ipairs(participants) do
+        eligible[participant.kind..":"..participant.id] = index
+    end
+    for _, language in ipairs(Language:ResolutionOrder()) do
+        local best, generic
+        local function Available(module, stem)
+            if type(stem) ~= "string" or stem == "" then return false end
+            return RecordingOption(module, stem, self:AddPlayerGenderToFilename(stem), event) ~= nil
+        end
+        local function Consider(module, kind, id, stem)
+            local index = eligible[kind..":"..id]
+            if index and (not best or index < best) and Available(module, stem) then
+                best = index
+            end
+        end
+        for _, module in self:GetModules() do
+            if module.METADATA.Language == language then
+                if module.NativeAudio then
+                    local record = Stage(module, line)
+                    if record then
+                        -- The same first default per speaker as SelectVariant.
+                        local seen = {}
+                        for _, variant in ipairs(record.variants or {}) do
+                            for _, speaker in ipairs(variant.speakers) do
+                                local key = speaker.kind..":"..speaker.id
+                                if speaker.default and not seen[key] then
+                                    seen[key] = true
+                                    if speaker.kind == "creature" or speaker.kind == "gameobject" then
+                                        Consider(module, speaker.kind, speaker.id, variant.recording)
+                                    end
+                                end
+                            end
+                        end
+                        generic = generic or Available(module, record.default)
+                    end
+                else
+                    for _, kind in ipairs({"creature", "gameobject"}) do
+                        local lookup = kind == "creature" and module.QuestFileLookupByNPCID
+                            or (kind == "gameobject" and module.QuestFileLookupByObjectID)
+                        for id, stem in pairs(lookup and lookup[line] or {}) do
+                            Consider(module, kind, id, stem)
+                        end
+                    end
+                end
+                generic = generic or Available(module, line) or Available(module, GreetingOfVoice(line))
+            end
+        end
+        if best then return participants[best] end
+        if generic then return participants[1] end
+    end
+    return participants[1]
+end
+
 function DataModules:PrepareSound(soundData)
     -- Spoken > Developer: a quest line answered as one no pack has, before any pack is asked,
     -- so everything that asks here -- autoplay, the Play buttons, the Contribute button --
@@ -1407,40 +1493,11 @@ function DataModules:ResolveSoundFile(soundData, instead, candidatesForLanguage)
             for _, module in self:GetModules() do
                 local data = module.SoundLengthLookupByFileName
                 if (module.NativeAudio or data) and module.METADATA.Language == language then
-                    local fileName = wantedFileName
-                    local length
-                    if module.NativeAudio then length = Native.Duration(module, playerGenderedFileName)
-                    else length = data[playerGenderedFileName] end
-                    if length then
-                        fileName = playerGenderedFileName
-                    elseif module.NativeAudio then
-                        length = Native.Duration(module, wantedFileName)
-                    else
-                        length = data[wantedFileName]
-                    end
-                    if length ~= nil and ValidRelativeFile(fileName) then
-                        local relative = fileName
-                        if module.GetSoundPath then
-                            local ok, result = pcall(module.GetSoundPath, module, fileName, soundData.event)
-                            relative = ok and result or nil
-                        end
-                        if ValidRelativeFile(relative) then
-                            local filePath = format([[Interface\AddOns\%s\%s]],
-                                module.METADATA.AddonName, relative)
-                            if not seen[filePath] then
-                                seen[filePath] = true
-                                local option = {
-                                    fileName = fileName,
-                                    filePath = filePath,
-                                    path = filePath,
-                                    length = EstimateDuration(length),
-                                    module = module,
-                                    language = language,
-                                }
-                                if not selected then selected = option
-                                else table.insert(alternatives, option) end
-                            end
-                        end
+                    local option = RecordingOption(module, wantedFileName, playerGenderedFileName, soundData.event)
+                    if option and not seen[option.filePath] then
+                        seen[option.filePath] = true
+                        if not selected then selected = option
+                        else table.insert(alternatives, option) end
                     end
                 end
             end
