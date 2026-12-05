@@ -825,17 +825,23 @@ end
 ---@param unitGUID string
 ---@return string|nil table
 ---@return number|nil id
-local function GiverLookupKey(prefix, unitGUID, speakerID)
-    if not unitGUID or not Utils.GetGUIDType then return nil end
-    local ok, kind = pcall(Utils.GetGUIDType, Utils, unitGUID)
-    if not ok or not kind then return nil end
+local function GiverLookupKey(prefix, unitGUID, speakerID, speakerKind)
+    local kind = speakerKind
+    if kind == nil then
+        if not unitGUID or not Utils.GetGUIDType then return nil end
+        local ok
+        ok, kind = pcall(Utils.GetGUIDType, Utils, unitGUID)
+        if not ok or not kind then return nil end
+    end
     local suffix
     if Enums.GUID:IsCreature(kind) then suffix = "ByNPCID"
     elseif kind == Enums.GUID.GameObject then suffix = "ByObjectID"
     else return nil end
     -- Prefer the template captured while the speaker was still in view.
     if type(speakerID) ~= "number" or speakerID <= 0 then
-        if not Utils.GetIDFromGUID then return nil end
+        -- A captured source with no usable template must not be re-identified
+        -- after the dialogue closes. Only old/non-live clips decode here.
+        if speakerKind ~= nil or not Utils.GetIDFromGUID then return nil end
         local idOK, id = pcall(Utils.GetIDFromGUID, Utils, unitGUID)
         if not idOK or type(id) ~= "number" or id <= 0 then return nil end
         speakerID = id
@@ -854,7 +860,7 @@ end
 
 local function GossipLookupKey(soundData)
     if soundData.unitGUID then
-        return GiverLookupKey("GossipLookup", soundData.unitGUID, soundData.speakerID)
+        return GiverLookupKey("GossipLookup", soundData.unitGUID, soundData.speakerID, soundData.speakerKind)
     end
     return GossipNameKey(soundData)
 end
@@ -872,7 +878,7 @@ function DataModules:HasGossipFor(soundData)
     end
     local probe = { event = Enums.SoundEvent.Gossip, unitGUID = soundData.unitGUID, name = soundData.name,
         unitIsObjectOrItem = soundData.unitIsObjectOrItem, speakerID = soundData.speakerID,
-        npcSex = soundData.npcSex }
+        npcSex = soundData.npcSex, speakerKind = soundData.speakerKind }
     local function Voiced(lines)
         for text in pairs(lines or {}) do
             probe.text = text
@@ -1137,7 +1143,7 @@ function DataModules:GetQuestFileForGiver(soundData)
     if not Enums.SoundEvent:IsQuestEvent(soundData.event) or not soundData.unitGUID then
         return
     end
-    local name, id = GiverLookupKey("QuestFileLookup", soundData.unitGUID, soundData.speakerID)
+    local name, id = GiverLookupKey("QuestFileLookup", soundData.unitGUID, soundData.speakerID, soundData.speakerKind)
     if not name then
         return
     end
@@ -1159,9 +1165,11 @@ end
 ---@return number|nil id
 ---@return number|nil sex
 local function CreatureSex(soundData)
-    local field, id = GiverLookupKey("Creature", soundData.unitGUID, soundData.speakerID)
+    local field, id = GiverLookupKey("Creature", soundData.unitGUID, soundData.speakerID, soundData.speakerKind)
     if field ~= "CreatureByNPCID" or not id then return end
-    soundData.npcSex = soundData.npcSex or Utils:GetSexForGUID(soundData.unitGUID)
+    if soundData.speakerKind == nil then
+        soundData.npcSex = soundData.npcSex or Utils:GetSexForGUID(soundData.unitGUID)
+    end
     return id, soundData.npcSex
 end
 
