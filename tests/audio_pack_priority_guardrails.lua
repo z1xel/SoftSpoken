@@ -495,3 +495,48 @@ assert(modules:GetNPCGossipTextHash({unitGUID=questGUID,speakerKind=Enums.GUID.C
 assert(modules:GetNPCGossipTextHash({unitGUID=playerGUID,speakerKind=Enums.GUID.Player,name="Alias",text="Hello there."})==nil)
 print("PASS: language-local casting, ordered alternatives, explicit defaults and unresolved gossip fallback")
 
+
+-- S1-S4: use the real resolver and pack reader, not a mock ranking routine.
+local R=VoiceOver.SpeakerResolver
+SpokenQuestsCompendium=SpokenQuestsCompendium or {}
+SpokenQuestsCompendium.quests=SpokenQuestsCompendium.quests or {}
+SpokenQuestsCompendium.quests[1220]={starters={1111,4947},ender=4947}
+local record=native.NativeAudio.quests[1220].accept
+local originalVariants=record.variants
+record.variants={
+    {recording="1220-accept-specific",speakers={{kind="creature",id=4947,default=true}}},
+}
+native.NativeAudio.recordings["1220-accept-specific"]={duration=17}
+local request,voiced=R:ResolveQuest({questID=1220,event=soundEvent.QuestAccept,title="Quest 1220"})
+assert(voiced)
+expect(request.speakerID,4947)
+expect(request.unitGUID,nil)
+expect(request.npcSex,nil)
+expect(request.speakerResolved,true)
+local found,_,match=modules:PrepareSound(request)
+assert(found)
+expect(match,1)
+expect(request.fileName,"1220-accept-specific")
+-- Preferred language outranks a speaker-specific take in fallback language.
+other.SoundLengthLookupByFileName["1220-accept"]=23
+VoiceOver.Language.ResolutionOrder=function() return {"deDE","enUS"} end
+request,voiced=R:ResolveQuest({questID=1220,event=soundEvent.QuestAccept,title="Quest 1220"})
+assert(voiced)
+expect(request.speakerID,1111)
+assert(modules:PrepareSound(request))
+expect(request.language,"deDE")
+-- A generic match is not a speaker assignment. Ties retain corpus order.
+other.SoundLengthLookupByFileName["1220-accept"]=nil
+native.NativeAudio.recordings["1220-accept-specific"]=nil
+VoiceOver.Language.ResolutionOrder=function() return {"enUS","deDE"} end
+request,voiced=R:ResolveQuest({questID=1220,event=soundEvent.QuestAccept,title="Quest 1220"})
+assert(voiced)
+expect(request.speakerID,1111)
+local _,_,generic=modules:PrepareSound(request)
+expect(generic,0)
+record.variants=originalVariants
+local unknown={questID=1220,event=soundEvent.QuestAccept,speakerResolved=true}
+local k,i=R:ForSound(unknown)
+expect(k,nil)
+expect(i,nil)
+print("PASS: representative speaker selection, real pack match grading, language priority and unknown live speaker")
