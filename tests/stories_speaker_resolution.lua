@@ -16,7 +16,7 @@ UnitGUID = function(unit) if unit == "npc" then return currentGUID end end
 VoiceOver = setmetatable({
     Enums = {
         SoundEvent = { QuestAccept = 1, QuestProgress = 2, QuestComplete = 3, Gossip = 5 },
-        GUID = { Creature = 8, Vehicle = 9, GameObject = 11, Item = 3,
+        GUID = { Creature = 8, Vehicle = 9, GameObject = 11, Item = 3, Player = 2,
             IsCreature = function(self, kind) return kind == self.Creature or kind == self.Vehicle end },
     },
     DataModules = {
@@ -388,6 +388,18 @@ sound({event=3,questID=101,unitGUID="creature:1010",portraitGUID="creature:888"}
     8,888,"live dialog snapshot overrides synthetic GUID")
 sound({event=3,questID=101,unitGUID="creature:1010",portraitGUID="invalid"},
     8,1010,"bad snapshot falls back to synthetic GUID")
+-- A new live clip carries the same resolved identity for both consumers.
+-- Its live template can differ from its spawn GUID and all static candidates.
+sound({event=3,questID=101,unitGUID="creature:1010",speakerKind=8,speakerID=888,
+    portraitGUID="creature:9090"},8,888,"captured audio template wins over old portrait and static IDs")
+sound({event=3,questID=101,unitGUID="creature:1010",speakerKind=8},8,nil,
+    "unknown captured template does not invent a different NPC")
+sound({event=1,questID=101,speakerKind=2},2,nil,"shared quest stays player sourced")
+sound({event=1,questID=101,speakerKind=3,unitIsObjectOrItem=true},3,nil,"item remains faceless")
+sound({event=1,questID=101,speakerKind=11,speakerID=3030,unitIsObjectOrItem=true},11,3030,
+    "captured object identity survives without a static participant")
+sound({event=5,speakerKind=8,speakerID=9090},8,9090,"captured gossip uses same template")
+sound({event=6,speakerKind=8,speakerID=888},8,888,"follow-up portrait uses recording speaker")
 sound({event=3,questID=101,unitGUID="object:3030"},11,nil,"explicit object GUID")
 sound({event=3,questID=101,unitIsObjectOrItem=true},nil,nil,"explicit faceless actor")
 sound({event=1,questID=999,unitIsObjectOrItem=true},nil,nil,"unknown item")
@@ -494,9 +506,10 @@ assert(string.find(page, "resolver:ForQuest(id,stage)", 1, true),
 assert(not string.find(page, "local function Speaker(id,stage)", 1, true),
     "Compendium must not duplicate quest speaker selection")
 local voiceSource = assert(io.open("SoftSpoken/Modules/Stories/QuestRuntime.lua", "r")):read("*a")
-assert(string.find(voiceSource,
-    "PortraitSpeakerGUID(name)", 1, true),
-    "live quest-dialog fields should preserve an actual portrait GUID")
+assert(not string.find(voiceSource, "PortraitSpeakerGUID", 1, true),
+    "live quest dialogs must not independently capture a portrait GUID")
+assert(string.find(voiceSource, "speakerKind = speakerKind", 1, true),
+    "live quest dialogue must carry a captured speaker kind")
 local xml = assert(io.open("SoftSpoken/Modules/Stories/addon.xml", "r")):read("*a")
 local resolverPos = assert(string.find(xml, 'file="SpeakerResolver.lua"', 1, true))
 assert(assert(string.find(xml, 'file="QuestEntities.lua"', 1, true)) < resolverPos,
