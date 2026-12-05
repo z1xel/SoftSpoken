@@ -291,8 +291,10 @@ end
 
 function QuestOverlayUI:InvalidateVoiceSelection()
     self.voiceRevision = (self.voiceRevision or 0) + 1
-    self:Update()
-    if self.UpdateDetailsPlayButton then self:UpdateDetailsPlayButton() end
+    if QuestLogFrame and StoriesAddon and StoriesAddon.initialized then
+        self:Update()
+        if self.UpdateDetailsPlayButton then self:UpdateDetailsPlayButton() end
+    end
 end
 
 function QuestOverlayUI:Update()
