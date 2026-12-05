@@ -209,7 +209,7 @@ function StoriesAddon:GetVisibleLine(event)
             unitGUID = guid,
             unitIsObjectOrItem = object,
             speakerResolved = true,
-        speakerKind = kind,
+            speakerKind = kind,
             speakerID = speakerID,
             npcSex = sex,
         }
