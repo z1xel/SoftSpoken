@@ -180,7 +180,7 @@ function QuestOverlayUI:BindPlayButton(playButton, questID, soundTitle, origin, 
         local isPlaying = StoriesNarrator:Contains(soundData)
 
         if not isPlaying then
-            StoriesNarrator:PlayNow(soundData)
+            StoriesNarrator:PlayResolved(soundData)
             QuestOverlayUI:SetPlayButtonState(self)
 
             soundData.stopCallback = function()
