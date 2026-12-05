@@ -114,12 +114,6 @@ end
 local function PortraitFor(soundData)
     -- Speaker resolution must never interrupt a narration clip.
     local kind, speakerID = soundData.speakerKind, soundData.speakerID
-    -- Unmigrated external/legacy requests still use the existing adapter.
-    if not soundData.speakerResolved and kind == nil then
-        local ok
-        ok, kind, speakerID = pcall(SpeakerResolver.ForSound, SpeakerResolver, soundData)
-        if not ok then kind, speakerID = nil, nil end
-    end
     if soundData.unitIsObjectOrItem or (kind and not Enums.GUID:IsCreature(kind)) then
         return Faceless(soundData)
     end
@@ -322,6 +316,15 @@ function StoriesNarrator:PlayNow(soundData)
             tostring(why)))
         return false
     end
+    return self:PlayResolved(soundData)
+end
+
+-- Manual playback of a request whose recording is already selected.
+-- Preserve the ordinary FIFO behavior; PlayPreparedNow is the separate
+-- explicit interrupt path used by live dialog controls.
+function StoriesNarrator:PlayResolved(soundData)
+    if not self.source or not soundData.filePath then return false end
+    if not soundData.origin then soundData.origin = self.origin end
     self:Prepare(soundData)
     local queued = self:SourceOf(soundData):PlayNow(soundData)
     return queued and true or false
