@@ -23,37 +23,11 @@ end
 local function Data()
     return VoiceOver and VoiceOver.DataModules
 end
-local MULTIPLE_LABEL="Multiple speakers possible"
-local function SpeakerLabel(id,stage)
-    local resolver=VoiceOver and VoiceOver.SpeakerResolver
-    local candidates=resolver and resolver:MultipleSpeakers(id,stage)
-    if candidates then return MULTIPLE_LABEL,nil,nil,candidates end
-    local kind,npc
-    if resolver then kind,npc=resolver:ForQuest(id,stage) end
-    local title=QuestCatalog:Title(id)
-    return resolver and resolver:Name(kind,npc,title) or title,kind,npc
-end
 local function SoundData(id,stage)
-    local v=VoiceOver
-    local title=QuestCatalog:Title(id,true)
-    local name,kind,npc,candidates=SpeakerLabel(id,stage)
-    -- The placeholder is display-only. With no live NPC, let the sound pack
-    -- try its shared quest-stage recording instead of inventing a speaker.
-    if candidates then name=title end
-    local e=v and v.Enums and v.Enums.GUID
-    local guid
-    if npc and kind and e and e.CanHaveID and e:CanHaveID(kind) then
-        guid=v.Utils and API(v.Utils.MakeGUID,v.Utils,kind,npc)
-    end
-    return {event=Stages:Event(stage),questID=id,title=title,name=name,
-        unitGUID=guid,unitIsObjectOrItem=npc and kind and e and not e:IsCreature(kind) or false,
-        text=QuestDialogue:Text(id,stage),origin="Azeroth's Compendium"}
-end
-local function HasVoice(id,stage)
-    local d=Data()
-    if not d or not d.PrepareSound then return false end
-    local request=SoundData(id,stage)
-    return API(d.PrepareSound,d,request) and true or false
+    return VoiceOver.SpeakerResolver:ResolveQuest({
+        event=Stages:Event(stage),questID=id,title=QuestCatalog:Title(id,true),
+        text=QuestDialogue:Text(id,stage),origin="Azeroth's Compendium",
+    })
 end
 local function Clips(id,stage)
     local v=VoiceOver
@@ -68,14 +42,19 @@ local function Clips(id,stage)
     end
     return out
 end
-local function Play(id,stage)
+local function Play(request,stage)
+    if not request then return end
+    local id=request.questID
     local v=VoiceOver
     if not (v and v.StoriesNarrator and v.StoriesNarrator.PlayNow) then return end
     local same=Clips(id,stage)
     local all=Clips(id)
     for _,clip in ipairs(all) do v.StoriesNarrator:Remove(clip) end
     if table.getn(same)>0 then return end -- upstream's play/stop behavior
-    v.StoriesNarrator:PlayNow(SoundData(id,stage))
+    -- Queueing mutates SoundData; retain the page's chosen speaker unchanged.
+    local clip={}
+    for key,value in pairs(request) do clip[key]=value end
+    v.StoriesNarrator:PlayNow(clip)
 end
 -- Compatibility for consumers of the original Compendium text entrypoint.
 -- This is a delegate only; the implementation now lives in QuestDialogue.
@@ -129,7 +108,6 @@ local ITEM_ICON_CROP = { 0, 1, 0, 1 }
 -- Generic GameObjects have no inventory icon; match upstream Spoken's notice.
 local GAMEOBJECT_FALLBACK = "Interface\\Icons\\INV_Misc_Note_01"
 -- Native Vanilla WoW icon displayed instead of choosing an arbitrary NPC.
-local MULTIPLE_SPEAKERS_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"
 
 -- User-selected CharacterTab ring: 77x77 image pixels stored in a 128x128
 -- power-of-two TGA for Vanilla 1.12. Its on-screen size is independent of
@@ -211,26 +189,6 @@ local function PaintCrest(holder)
 end
 
 -- Show a neutral question-mark portrait when more than one NPC could speak.
--- The tooltip retains every known starter/ender; no NPC is chosen for display.
-local function PaintMultiple(holder,candidates)
-    holder.icon:SetTexCoord(0,1,0,1)
-    holder.icon:SetTexture(MULTIPLE_SPEAKERS_ICON)
-    local resolver=VoiceOver and VoiceOver.SpeakerResolver
-    local types=VoiceOver and VoiceOver.Enums and VoiceOver.Enums.GUID
-    local creature=types and types.Creature
-    local names={MULTIPLE_LABEL}
-    for _,candidate in ipairs(candidates) do
-        local id,kind=candidate,creature
-        if type(candidate)=="table" then
-            id,kind=candidate.id,candidate.kind
-        end
-        local fallback=(types and kind==types.GameObject and "Object " or "NPC ")..tostring(id)
-        local name=resolver and resolver:Name(kind,id,fallback) or fallback
-        table.insert(names,name.." ("..tostring(id)..")")
-    end
-    holder.affiliationLabel=table.concat(names,"\n")
-end
-
 local function ValidIcon(icon)
     return (type(icon)=="string" and icon~="") or
         (type(icon)=="number" and icon>0)
@@ -305,13 +263,11 @@ function QuestPage:BindItemPortrait(part,questID,stage,itemID,speaker)
     end
 end
 
-function QuestPage:BindPortrait(part,questID,stage,kind,npc,speaker,candidates)
+function QuestPage:BindPortrait(part,request)
+    local questID,stage=request.questID,part.stage
+    local kind,npc,speaker=request.speakerKind,request.speakerID,request.name
     local holder=part.face
     PaintCrest(holder)
-    if candidates then
-        PaintMultiple(holder,candidates)
-        return
-    end
     local enums=VoiceOver and VoiceOver.Enums and VoiceOver.Enums.GUID
     if enums and kind==enums.Item then
         self:BindItemPortrait(part,questID,stage,npc,speaker)
@@ -395,16 +351,11 @@ end
 
 -- Rebind on tab/window reopen: an NPC may have finished loading while the
 -- page was hidden and its callback unsubscribed.
-local function ShowSpeaker(self,part,speaker,candidates)
-    part.multipleSpeakers=candidates and true or false
+local function ShowSpeaker(self,part,speaker)
     part.speaker:SetText(speaker)
     MatchFont(part.speaker,self.page and self.page.title,0,QuestTitleFont,
-        false,"Fonts\\MORPHEUS.TTF",part.multipleSpeakers and .72 or .85)
-    if part.multipleSpeakers then
-        part.speaker:SetTextColor(.43,.32,.20,1)
-    else
-        part.speaker:SetTextColor(0,0,0,1)
-    end
+        false,"Fonts\\MORPHEUS.TTF",.85)
+    part.speaker:SetTextColor(0,0,0,1)
 end
 
 function QuestPage:RebindPortraits()
@@ -412,10 +363,8 @@ function QuestPage:RebindPortraits()
     self.generation=self.generation+1
     for _,stage in ipairs(MOMENTS) do
         local part=self.parts[stage]
-        if part:IsShown() then
-            local speaker,kind,npc,candidates=SpeakerLabel(self.id,stage)
-            ShowSpeaker(self,part,speaker,candidates)
-            self:BindPortrait(part,self.id,stage,kind,npc,speaker,candidates)
+        if part:IsShown() and part.request then
+            self:BindPortrait(part,part.request)
         end
     end
 end
@@ -463,7 +412,7 @@ local function NewPart(parent,stage)
     btn.stage=stage
     btn:SetScript("OnClick",function(self)
         local b=self or this
-        if b and b.questID then Play(b.questID,b.stage) end
+        if b and f.request then Play(f.request,stage) end
     end)
     f.button=btn
     local content=Font(f,"GameFontHighlight")
@@ -489,12 +438,8 @@ function QuestPage:ApplyTypography()
         -- Speaker name is 85% of the Description heading size;
         -- keep its black Morpheus face without the QuestTitleFont shadow.
         MatchFont(part.speaker,heading,0,QuestTitleFont,false,
-            "Fonts\\MORPHEUS.TTF",part.multipleSpeakers and .72 or .85)
-        if part.multipleSpeakers then
-            part.speaker:SetTextColor(.43,.32,.20,1)
-        else
-            part.speaker:SetTextColor(0,0,0,1)
-        end
+            "Fonts\\MORPHEUS.TTF",.85)
+        part.speaker:SetTextColor(0,0,0,1)
         MatchFont(part.title,heading,0,QuestTitleFont,true)
     end
 end
@@ -616,6 +561,7 @@ function QuestPage:Show(id)
         for _,part in pairs(self.parts) do
             PaintCrest(part.face)
             part.button.questID=nil
+            part.request=nil
             part:Hide()
         end
         self.view.body:Show()
@@ -633,11 +579,13 @@ function QuestPage:Show(id)
         local part=self.parts[stage]
         local allowed=stage~="complete" or completed or unlocked
         local text=allowed and QuestDialogue:Text(id,stage) or nil
-        local voiced=allowed and HasVoice(id,stage)
+        local request,voiced
+        if allowed then request,voiced=SoundData(id,stage) end
         local visible=allowed and (stage~="progress" or text or voiced)
         if not visible then
             PaintCrest(part.face)
             part.button.questID=nil
+            part.request=nil
             part:Hide()
         else
             part:Show()
@@ -647,9 +595,9 @@ function QuestPage:Show(id)
             else
                 part.button:Disable();part.button:Hide()
             end
-            local speaker,kind,npc,candidates=SpeakerLabel(id,stage)
-            ShowSpeaker(self,part,speaker,candidates)
-            self:BindPortrait(part,id,stage,kind,npc,speaker,candidates)
+            part.request=request
+            ShowSpeaker(self,part,request.name)
+            self:BindPortrait(part,request)
             part.content:SetText(text or (voiced and "Audio available. Dialogue text not recorded." or "No dialogue text available."))
         end
     end
