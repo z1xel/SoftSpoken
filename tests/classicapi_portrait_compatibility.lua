@@ -116,25 +116,20 @@ local function Scenario(version)
         end
     end
 
-    if version=="new" or version=="old" then
+    if version=="new" then
         Configure(Clip(101,330))
         local model=GetModel()
-        expect(model.kind,version=="new" and "PlayerModel" or "Model",version.." backend")
+        expect(model.kind,"PlayerModel","native backend")
         expect(model.display,330,version.." display ID")
         expect(portrait.active,"creature",version.." active renderer")
         local assigned=FindCall(model,"SetDisplayInfo")
         local shown=FindCall(model,"Show")
         assert(assigned and shown and assigned<shown,"assign a display before showing it")
-        if version=="new" then
-            expect(FindCall(model,"SetPortraitZoom")~=nil,true,"native portrait zoom")
-            expect(FindCall(model,"SetCamera"),nil,"no manual camera with PlayerModel")
-            expect(FindCall(model,"SetLight"),nil,"no manual light with PlayerModel")
-            expect(model:GetModel(),nil,"new model can load asynchronously")
-            expect(model.shown,true,"new renderer stays visible while loading")
-        else
-            expect(FindCall(model,"SetCamera")~=nil,true,"legacy camera")
-            expect(FindCall(model,"SetLight")~=nil,true,"legacy lighting")
-        end
+        expect(FindCall(model,"SetPortraitZoom")~=nil,true,"native portrait zoom")
+        expect(FindCall(model,"SetCamera"),nil,"no manual camera with PlayerModel")
+        expect(FindCall(model,"SetLight"),nil,"no manual light with PlayerModel")
+        expect(model:GetModel(),nil,"native model can load asynchronously")
+        expect(model.shown,true,"renderer stays visible while loading")
 
         -- Switch speaker on the same renderer. No previous speaker can remain
         -- on screen while the new display is being installed.
@@ -167,7 +162,10 @@ local function Scenario(version)
     else
         Configure(Clip(101,330))
         expect(portrait.active,"texture","no model API texture fallback")
-        expect(portrait.creatureModel,nil,"no unsupported model selected")
+        expect(portrait.creatureModel.kind,"PlayerModel","never select a plain Model")
+        for _, frame in ipairs(frames) do
+            assert(frame.kind~="Model","obsolete backend allocated")
+        end
     end
 
     -- Texture failures must reach the supplied Vanilla icon fallback without
@@ -185,7 +183,7 @@ local function Scenario(version)
     -- Simulate two asynchronous responses before one OnUpdate. Both IDs must
     -- be retained, not overwritten by the last event. Only the current NPC
     -- should cause a player repaint; the queue itself is never advanced.
-    if version~="none" then
+    if version=="new" then
         Configure(Clip(701))
         Configure(Clip(702))
         local eventFrame
@@ -220,4 +218,4 @@ end
 Scenario("old")
 Scenario("new")
 Scenario("none")
-print("PASS: legacy and current ClassicAPI portrait backends, fallback and cache events")
+print("PASS: native PlayerModel only, safe visual fallback and asynchronous cache events")
