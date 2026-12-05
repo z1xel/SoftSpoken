@@ -15,10 +15,7 @@ Followup = {
     -- Empty whenever this player has triggered nothing lately, which is what keeps a chat
     -- message in a crowded zone down to one table lookup.
     armed = {},
-    -- Both ClassicAPI quest events and vanilla button hooks may report the
-    -- same transaction. Record triggers briefly so one NPC line is never
-    -- re-armed after it was already consumed.
-    recentlyArmed = {},
+
 }
 
 -- A script's last line lands at most its delay after the trigger; the slack absorbs server
@@ -115,13 +112,6 @@ function Followup:Arm(kind, questID, title)
     if not lines or not lines[1] then
         return
     end
-
-    local key = kind .. ":" .. tostring(questID)
-    local now = GetTime()
-    if self.recentlyArmed[key] and now - self.recentlyArmed[key] < 2 then
-        return
-    end
-    self.recentlyArmed[key] = now
 
     local latest = 0
     for _, line in ipairs(lines) do
@@ -372,31 +362,24 @@ function Followup:Setup()
     -- where the client sends one.
     local events = { "CHAT_MSG_MONSTER_SAY", "CHAT_MSG_MONSTER_YELL", "CHAT_MSG_MONSTER_WHISPER",
         "CHAT_MSG_RAID_BOSS_WHISPER" }
-    -- ClassicAPI backports both authoritative events to Vanilla 1.12.
-    -- Attempt registration on Vanilla 1.12, retaining button hooks below
-    -- when ClassicAPI does not supply these events.
-    table.insert(events, "QUEST_TURNED_IN")
-    table.insert(events, "QUEST_ACCEPTED")
     for _, event in ipairs(events) do
         pcall(frame.RegisterEvent, frame, event)
     end
+    -- Required ClassicAPI events report successful server transactions.
+    frame:RegisterEvent("QUEST_TURNED_IN")
+    frame:RegisterEvent("QUEST_ACCEPTED")
     -- Named arguments rather than ...: on 1.12 the handler is called by Compatibility.lua's
     -- SetScript wrapper with the arg1..arg9 globals, and Lua 5.0 has no select() for varargs.
     frame:SetScript("OnEvent", function(_, event, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12)
         if event == "QUEST_TURNED_IN" then
             local questID = NotSecret(a1 or arg1)
-            if type(questID) == "number" and questID > 0 then
+            if type(questID) == "number" and questID > 0 and questID == math.floor(questID) then
                 Followup:Arm("end", questID, TitleFor(questID))
             end
         elseif event == "QUEST_ACCEPTED" then
-            -- On our 1.12 target ClassicAPI sends (questLogIndex, questID).
-            -- The guarded alternative below is inherited compatibility code;
-            -- never treat a quest-log index as an ID on Vanilla.
+            -- ClassicAPI sends (questLogIndex, questID).
             local questID = NotSecret(a2 or arg2)
-            if not Version.IsAnyLegacy and not questID then
-                questID = NotSecret(a1 or arg1)
-            end
-            if type(questID) == "number" and questID > 0 then
+            if type(questID) == "number" and questID > 0 and questID == math.floor(questID) then
                 Followup:Arm("start", questID, TitleFor(questID))
             end
         else
@@ -404,21 +387,4 @@ function Followup:Setup()
         end
     end)
 
-    -- Keep Vanilla's acceptance/reward hooks as fallback if ClassicAPI
-    -- quest events are unavailable or the interaction came through another addon.
-    if Version.IsAnyLegacy and hooksecurefunc then
-        -- IsEnabled first: resolving the quest can mean a fuzzy search of every loaded pack.
-        pcall(hooksecurefunc, "GetQuestReward", function()
-            if Followup:IsEnabled() then
-                local questID = StoriesAddon:DialogQuestID("QUEST_COMPLETE")
-                Followup:Arm("end", questID, TitleFor(questID))
-            end
-        end)
-        pcall(hooksecurefunc, "AcceptQuest", function()
-            if Followup:IsEnabled() then
-                local questID = StoriesAddon:DialogQuestID("QUEST_DETAIL")
-                Followup:Arm("start", questID, TitleFor(questID))
-            end
-        end)
-    end
 end
