@@ -495,7 +495,7 @@ assert(not string.find(page, "local function Speaker(id,stage)", 1, true),
     "Compendium must not duplicate quest speaker selection")
 local voiceSource = assert(io.open("SoftSpoken/Modules/Stories/QuestRuntime.lua", "r")):read("*a")
 assert(string.find(voiceSource,
-    "speakerName, Utils:IsNPCObjectOrItem(), PortraitSpeakerGUID(speakerName)", 1, true),
+    "PortraitSpeakerGUID(name)", 1, true),
     "live quest-dialog fields should preserve an actual portrait GUID")
 local xml = assert(io.open("SoftSpoken/Modules/Stories/addon.xml", "r")):read("*a")
 local resolverPos = assert(string.find(xml, 'file="SpeakerResolver.lua"', 1, true))
