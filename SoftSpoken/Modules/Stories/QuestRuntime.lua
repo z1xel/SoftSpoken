@@ -76,24 +76,62 @@ for _,key in ipairs(Stages:Keys()) do
     QUEST_EVENTS[spec.dialogEvent]={sound=spec.event,questStage=spec.key,text=StageText(spec)}
 end
 
---- GetQuestID for the dialog `event` names. On a legacy client GetQuestID is
---- Compatibility.lua's substitute, which resolves the quest from the text of the dialog it
---- is told about; telling it here, just before asking, means no event order is relied on.
-local function QuestIDFor(event)
-    local quest = QUEST_EVENTS[event]
-    if quest and StoriesAddon.NoteLegacyQuestEvent then
-        StoriesAddon:NoteLegacyQuestEvent(quest.questStage, quest.text())
-    end
-    return GetQuestID and NotSecret(GetQuestID()) or 0
+-- ClassicAPI reads the server's current quest-frame state, not the quest cache.
+-- Never accept a greeting or a different panel as the requested quest stage.
+local QUEST_PANELS = {
+    QUEST_GREETING = 0,
+    QUEST_DETAIL = 1,
+    QUEST_PROGRESS = 2,
+    QUEST_COMPLETE = 3,
+}
+local PANEL_EVENTS = {
+    [0] = "QUEST_GREETING",
+    [1] = "QUEST_DETAIL",
+    [2] = "QUEST_PROGRESS",
+    [3] = "QUEST_COMPLETE",
+}
+
+local function NativeQuestDialog(event)
+    if not C_QuestLog or type(C_QuestLog.GetQuestDialogInfo) ~= "function" then return nil end
+    local ok, dialog = pcall(C_QuestLog.GetQuestDialogInfo)
+    if not ok or type(dialog) ~= "table" or not PANEL_EVENTS[dialog.panelType] then return nil end
+    if event and dialog.panelType ~= QUEST_PANELS[event] then return nil end
+    if dialog.panelType ~= 0 and
+        (type(dialog.questID) ~= "number" or dialog.questID <= 0 or
+         dialog.questID ~= math.floor(dialog.questID)) then return nil end
+    return dialog
 end
 
---- The quest on the open dialog `event` names, falling back on its title, NPC and text where
---- the client has no ID for it. Also used by Followup.lua's accept and turn-in
---- hooks on the legacy client.
+-- Capture identity and text together. Older ClassicAPI builds and non-quest
+-- frames still use the existing compatibility adapter.
+local function ReadQuestIdentity(event)
+    local quest = QUEST_EVENTS[event]
+    if not quest then return 0 end
+    local dialog = NativeQuestDialog(event)
+    if dialog then
+        local title = type(dialog.title) == "string" and dialog.title or QuestTitle()
+        local text = type(dialog.text) == "string" and dialog.text or quest.text()
+        return dialog.questID, title, text, true
+    end
+    local text = quest.text()
+    if StoriesAddon.NoteLegacyQuestEvent then
+        StoriesAddon:NoteLegacyQuestEvent(quest.questStage, text)
+    end
+    return GetQuestID and NotSecret(GetQuestID()) or 0, QuestTitle(), text
+end
+
+local function QuestIDFor(event)
+    local id = ReadQuestIdentity(event)
+    return id
+end
+
+--- The quest on the open dialog, also used by the legacy follow-up hooks.
 function StoriesAddon:DialogQuestID(event)
     local quest = QUEST_EVENTS[event]
-    return ResolveQuestID(quest.questStage, QuestIDFor(event), QuestTitle(),
-        Utils:GetNPCName() or "", quest.text(), true) or 0
+    if not quest then return 0 end
+    local id, title, text = ReadQuestIdentity(event)
+    return ResolveQuestID(quest.questStage, id, title,
+        Utils:GetNPCName() or "", text, true) or 0
 end
 
 -- The 1.12 audio compatibility layer deliberately leaves GetNPCGUID nil.
@@ -108,11 +146,15 @@ local function PortraitSpeakerGUID(name)
     if okGUID and type(guid) == "string" and guid ~= "" then return guid end
 end
 
--- Read the live quest stage through the Vanilla quest-ID adapter. Also preserve a
--- verified live NPC GUID for the portrait without changing sound identity.
+-- Read the live quest identity once. Speaker identity remains unchanged until
+-- the native GUID integration; the portrait still uses its verified live unit.
 local function ReadQuestFields(event)
+    local id, title, text, native = ReadQuestIdentity(event)
+    if native then
+        Debug:Record("quest-id-native", format("Resolved %s to quest ID %d", event, id))
+    end
     local speakerName = Utils:GetNPCName()
-    return QuestIDFor(event), QuestTitle(), QUEST_EVENTS[event].text(), Utils:GetNPCGUID(),
+    return id, title, text, Utils:GetNPCGUID(),
         speakerName, Utils:IsNPCObjectOrItem(), PortraitSpeakerGUID(speakerName)
 end
 
@@ -128,6 +170,11 @@ local function GetVisibleQuestEvent()
     elseif IsFrameVisible(QuestFrameGreetingPanel) then
         return "QUEST_GREETING"
     end
+
+    -- A replacement UI can hide the stock panels while the native quest
+    -- session is still active. Do not require the legacy title resolver here.
+    local dialog = NativeQuestDialog()
+    if dialog then return PANEL_EVENTS[dialog.panelType] end
 
     local questID = GetQuestID and NotSecret(GetQuestID())
     if not questID or questID == 0 then
@@ -252,9 +299,8 @@ function StoriesAddon:GetVisibleLine(event)
     local speech = event and SPEECH_EVENTS[event]
     local probe
     if quest then
-        local questID = ResolveQuestID(quest.questStage, QuestIDFor(event),
-            QuestTitle(), Utils:GetNPCName() or "", quest.text(), true)
-        if not questID then
+        local questID = self:DialogQuestID(event)
+        if questID == 0 then
             return nil
         end
         probe = { event = quest.sound, questID = questID }
@@ -519,8 +565,8 @@ function StoriesAddon:Initialize(worldReady)
             if self.ClearClassicQuestSelection then self:ClearClassicQuestSelection() end
         else
             lastQuestEvent = event
-            -- QuestIDFor updates Compatibility.lua's event-stage/text context;
-            -- an unavailable native API must not interrupt event recording.
+            -- Keep the legacy event-stage context available when the native
+            -- dialogue accessor is missing; neither path may interrupt recording.
             pcall(QuestIDFor, event)
             pcall(self.BeginGreetingWait, self, event)
         end
@@ -537,7 +583,8 @@ function StoriesAddon:Initialize(worldReady)
     local function DispatchQuestID(event)
         if not QUEST_EVENTS[event] then return nil end
         local ok, id, title = pcall(function()
-            return QuestIDFor(event), QuestTitle()
+            local id, title = ReadQuestIdentity(event)
+            return id, title
         end)
         if ok and type(id) == "number" and id > 0 and
            type(title) == "string" and title ~= "" then
