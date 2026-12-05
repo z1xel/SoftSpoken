@@ -411,11 +411,7 @@ function StoriesAddon:Initialize(worldReady)
         Spoken:NotifyVoicePacksChanged()
     end
     local function ScheduleDeferredDataLoad()
-        if C_Timer and C_Timer.After then
-            C_Timer.After(1, LoadDeferredDataModules)
-        else
-            self:ScheduleTimer(LoadDeferredDataModules, 1)
-        end
+        C_Timer.After(1, LoadDeferredDataModules)
     end
     if self.dataModulesPending and worldReady then
         ScheduleDeferredDataLoad()
@@ -672,31 +668,19 @@ function StoriesAddon:Initialize(worldReady)
         end)
     end
 
-    if C_GossipInfo and C_GossipInfo.SelectOption then
-        -- Support both quest option IDs and index-based selection APIs.
-        for name, field in pairs({ SelectOption = "gossipOptionID", SelectOptionByIndex = "orderIndex" }) do
-            if C_GossipInfo[name] then
-                hooksecurefunc(C_GossipInfo, name, function(pick)
-                    gossipOptionPicked = true
-                    pick = NotSecret(pick)
-                    if lastGossipOptions and pick then
-                        for _, info in ipairs(lastGossipOptions) do
-                            if NotSecret(info[field]) == pick then
-                                selectedGossipOption = NotSecret(info.name)
-                                break
-                            end
-                        end
-                        lastGossipOptions = nil
-                    end
-                end)
-            end
-        end
-    elseif SelectGossipOption then
-        hooksecurefunc("SelectGossipOption", function(index)
+    -- Both native selection entry points remain supported. Their option
+    -- identifiers differ, but both consume the same native option list.
+    for name, field in pairs({ SelectOption = "gossipOptionID", SelectOptionByIndex = "orderIndex" }) do
+        hooksecurefunc(C_GossipInfo, name, function(pick)
             gossipOptionPicked = true
-            index = NotSecret(index)
-            if lastGossipOptions and index then
-                selectedGossipOption = NotSecret(lastGossipOptions[1 + (index - 1) * 2])
+            pick = NotSecret(pick)
+            if lastGossipOptions and pick then
+                for _, info in ipairs(lastGossipOptions) do
+                    if NotSecret(info[field]) == pick then
+                        selectedGossipOption = NotSecret(info.name)
+                        break
+                    end
+                end
                 lastGossipOptions = nil
             end
         end)
@@ -978,12 +962,7 @@ function NoteGossipPage()
     shownGossipKey = pageKey
     shownGossipTitle = selectedGossipOption and format([["%s"]], selectedGossipOption)
     selectedGossipOption = nil
-    lastGossipOptions = nil
-    if C_GossipInfo and C_GossipInfo.GetOptions then
-        lastGossipOptions = C_GossipInfo.GetOptions()
-    elseif GetGossipOptions then
-        lastGossipOptions = { GetGossipOptions() }
-    end
+    lastGossipOptions = C_GossipInfo.GetOptions()
 end
 
 function StoriesAddon:GOSSIP_SHOW(event, manual)
