@@ -55,12 +55,13 @@ core = (ROOT / "SoftSpoken/Core.lua").read_text(encoding="utf-8")
 for expected in (
     "function StoriesAddon:InvokeQuestHandler(event, dispatchOrigin, manual)",
     "function StoriesAddon:GetVisibleLine(event)",
-    "local lastQuestEvent",
-    "pcall(QuestIDFor, event)",
-    "CacheClassicGossipQuestLists()",
+    "Stages:ReadDialog(event)",
+    "function StoriesAddon:DialogQuestID(event)",
     "SelectOptionByIndex",
 ):
     assert expected in voice, f"active Stories integration removed: {expected}"
+for obsolete in ("local lastQuestEvent", "pcall(QuestIDFor, event)", "CacheClassicGossipQuestLists()", "NoteClassicQuestSelection"):
+    assert obsolete not in voice, f"obsolete quest identity fallback: {obsolete}"
 assert "function Spoken:SetPlayerHost(frame)" in api
 assert "function CoreController:ApplyHost(frame)" in core
 assert "function CoreController:SetPlayerHost(host)" in core
