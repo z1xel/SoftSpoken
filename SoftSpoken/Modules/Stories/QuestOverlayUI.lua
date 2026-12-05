@@ -166,18 +166,10 @@ local function PrimeGiver(questID)
     end
     id = tonumber(id)
     if not id or id <= 0 or math.floor(id) ~= id then return end
-    -- Unsupported clients use the existing model/name fallback and do not
-    -- fetch creature data. A rejected native query remains retryable when the
-    -- quest-log row is rebound; a successful/cached request is shared in Core.
-    if rawget(_G, "SoftSpokenClassicPortraits") == false or
-       not (C_CreatureInfo and type(C_CreatureInfo.GetCreatureInfoByID) == "function" and
-            type(C_CreatureInfo.RequestLoadCreatureByID) == "function") or
-       type(Spoken.RequestCreatureAppearance) ~= "function" then
-        primed[questID] = true
-    else
-        local ok, accepted = pcall(Spoken.RequestCreatureAppearance, Spoken, id)
-        if ok and accepted then primed[questID] = true end
-    end
+    -- A rejected native query remains retryable; Core owns the shared cache.
+    if rawget(_G, "SoftSpokenClassicPortraits") == false then return end
+    local ok, accepted = pcall(Spoken.RequestCreatureAppearance, Spoken, id)
+    if ok and accepted then primed[questID] = true end
     Spoken:PrimePortrait(id)
 end
 
