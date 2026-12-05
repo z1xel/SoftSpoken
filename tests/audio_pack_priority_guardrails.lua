@@ -79,7 +79,7 @@ local function order(items)
     return table.concat(names, ",")
 end
 local function expect(actual, wanted)
-    assert(actual == wanted, "expected " .. wanted .. "; got " .. actual)
+    assert(actual == wanted, "expected " .. tostring(wanted) .. "; got " .. tostring(actual))
 end
 local function enumerate()
     modules:EnumerateAddons(false)
