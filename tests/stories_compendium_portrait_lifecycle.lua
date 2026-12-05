@@ -122,8 +122,8 @@ VoiceOver={
         Creature="Creature",GameObject="GameObject",
         IsCreature=function(self,kind) return kind==self.Creature end,
     }},
-    SpeakerResolver={
-        ResolveQuest=function(self,request)
+    DataModules={
+        PrepareQuest=function(self,request)
             local id=request.questID
             local stage=({[1]="accept",[2]="progress",[3]="complete"})[request.event]
             local speaker=speakers[id] and speakers[id][stage]
@@ -138,8 +138,7 @@ VoiceOver={
             local voiced=VoiceOver.DataModules:PrepareSound(request)
             return request,voiced
         end,
-    },
-    DataModules={PrepareSound=function(self,sound)
+        PrepareSound=function(self,sound)
         self.requestsByEvent=self.requestsByEvent or {}
         self.requestsByEvent[sound.event]=sound
         if sound.questID==8151 and sound.event==1 then
