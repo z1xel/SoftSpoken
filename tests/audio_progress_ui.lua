@@ -261,14 +261,14 @@ eq(bar.anchors[1][4], -6)
 p:UpdateProgress()
 eq(progress.container.shown, true)
 
--- Before 1.19, the audio backend can still play; this optional meter
--- uses a static estimate rather than attempting nonexistent timer APIs.
-SpokenEnv.C_DurationUtil = nil
+-- Paused playback still uses a static estimate with current ClassicAPI.
+current.speaking = false
 current.playbackAttempt = 2
 current.estimate = 0.45
 p:UpdateProgress()
 eq(bar.timer, nil)
 eq(bar.value, 0.45)
+current.speaking = true
 
 local file = assert(io.open("SoftSpoken/Transcript.lua", "r"))
 local transcript = file:read("*a")
