@@ -78,15 +78,14 @@ end
 local function HasVoice(id)
     if onlyVoiceCache[id]~=nil then return onlyVoiceCache[id] end
     local v=VoiceOver
-    local d=v and v.DataModules
-    local events=v and v.Enums and v.Enums.SoundEvent
-    if not d or not d.PrepareSound or not events then return false end
+    local resolver=v and v.SpeakerResolver
+    if not resolver then return false end
     local result=false
     for _,stage in ipairs(Entities.Stages:Keys()) do
         local kind=Entities.Stages:Event(stage)
         if kind then
-            local ok,valid=pcall(d.PrepareSound,d,{event=kind,questID=id})
-            if ok and valid then result=true;break end
+            local ok,request,voiced=pcall(resolver.ResolveQuest,resolver,{event=kind,questID=id})
+            if ok and voiced then result=true;break end
         end
     end
     onlyVoiceCache[id]=result
