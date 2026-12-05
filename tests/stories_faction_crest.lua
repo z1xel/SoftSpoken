@@ -105,8 +105,8 @@ local completion=Player:Prepare({event=VoiceOver.Enums.SoundEvent.QuestComplete,
 expect(completion.present.portrait.creatureID,777,"completion narrator uses quest ender")
 expect(completion.present.portrait.displayID,770,"completion narrator gets ender display")
 local original=prep(345)
-expect(original.kind,"model","no indexed giver keeps legacy model")
-expect(original.fallback.texture,ALLIANCE,"legacy model fallback also uses crest")
+expect(original.kind,"texture","unknown speaker uses crest directly")
+expect(original.texture,ALLIANCE,"unknown speaker never uses a guessed NPC")
 
 -- A live identified NPC should also fall directly to the faction crest if
 -- enhanced ClassicAPI rendering fails (rather than showing an old speaker).
@@ -120,7 +120,7 @@ local live=Player:Prepare({event=VoiceOver.Enums.SoundEvent.QuestAccept,
     name="Sample quest giver",fileName="345-accept",filePath="sample.mp3"}).present.portrait
 expect(live.kind,"creature","captured live NPC uses ClassicAPI")
 expect(live.creatureID,448,"captured speaker supplies portrait")
-expect(prep(345).kind,"model","name-only clip must not acquire a new creature ID")
+expect(prep(345).kind,"texture","name-only clip must not acquire a new creature ID")
 expect(live.fallback.texture,ALLIANCE,"live NPC fallback is faction crest")
 UnitName=nil
 UnitGUID=nil
