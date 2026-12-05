@@ -17,18 +17,6 @@ ReportButton =
     ---@type Button[]
 }
 
--- A copy of QuestRuntime.lua's helper of the same name, which is a local there and so not
--- reachable from this file. IsVisible is absent on the oldest clients, where IsShown is the
--- closest equivalent.
-local function IsFrameVisible(frame)
-    if not frame then
-        return false
-    elseif frame.IsVisible then
-        return frame:IsVisible()
-    end
-    return frame:IsShown()
-end
-
 local Stages=assert(_G.SSCQuestEntities).Stages
 function ReportButton:TargetForQuest(questID, event)
     local stage=Stages:ForEvent(event)
@@ -69,23 +57,10 @@ end
 
 --- What the player is looking at, preferring the quest they can see over the NPC showing it.
 function ReportButton:CurrentTarget()
-    local event
-    if IsFrameVisible(QuestFrameRewardPanel) then
-        event = Enums.SoundEvent.QuestComplete
-    elseif IsFrameVisible(QuestFrameProgressPanel) then
-        event = Enums.SoundEvent.QuestProgress
-    elseif IsFrameVisible(QuestFrameDetailPanel) then
-        event = Enums.SoundEvent.QuestAccept
-    end
-
-    local target = event and self:TargetForQuest(GetQuestID and NotSecret(GetQuestID()), event)
-    if target then
-        return target
-    end
-
-    -- Gossip, or a client reporting quest id 0: fall back to the NPC, which the landing page
-    -- can list every line for.
-    return self:TargetForGUID(Utils:GetNPCGUID())
+    local dialog, event = Stages:ReadDialog()
+    local stage = Stages:ForDialogEvent(event)
+    if stage then return self:TargetForQuest(dialog.questID, stage.event) end
+    return self:TargetForGUID(dialog and dialog.questGiverGUID or Utils:GetNPCGUID())
 end
 
 -- The address the popup is currently showing. Held here rather than passed to
